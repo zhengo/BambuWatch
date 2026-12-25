@@ -60,9 +60,76 @@ fn icon(size: u32, color: u32, severity: usize) -> Vec<u8> {
     v.resize(v.len() + (size * size.div_ceil(32) * 4) as usize, 0);
     v
 }
+// Windows Explorer displays the same version used for Cargo and release archives.
+fn utf16(s: &str) -> Vec<u8> {
+    s.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+fn block(key: &str, text: bool, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
+    let mut v = vec![];
+    word(&mut v, 0);
+    word(
+        &mut v,
+        (if text { value.len() / 2 } else { value.len() }) as u16,
+    );
+    word(&mut v, text as u16);
+    v.extend(utf16(key));
+    v.resize(v.len().next_multiple_of(4), 0);
+    v.extend(value);
+    for child in children {
+        v.resize(v.len().next_multiple_of(4), 0);
+        v.extend(child);
+    }
+    let size = v.len() as u16;
+    v[..2].copy_from_slice(&size.to_le_bytes());
+    v
+}
+fn version_info() -> Vec<u8> {
+    let version = env!("CARGO_PKG_VERSION");
+    let major = env!("CARGO_PKG_VERSION_MAJOR").parse::<u32>().unwrap();
+    let minor = env!("CARGO_PKG_VERSION_MINOR").parse::<u32>().unwrap();
+    let patch = env!("CARGO_PKG_VERSION_PATCH").parse::<u32>().unwrap();
+    let high = (major << 16) | minor;
+    let low = patch << 16;
+    let mut fixed = Vec::new();
+    for v in [
+        0xfeef04bd, 0x10000, high, low, high, low, 0x3f, 0, 0x40004, 1, 0, 0, 0,
+    ] {
+        dword(&mut fixed, v)
+    }
+    let fields: Vec<_> = [
+        ("FileDescription", "竹哨 · 多台拓竹打印机局域网监控"),
+        ("FileVersion", version),
+        ("ProductVersion", version),
+        ("ProductName", "竹哨 BambuWatch"),
+        ("OriginalFilename", "BambuWatch.exe"),
+        ("CompanyName", "BambuWatch contributors"),
+    ]
+    .iter()
+    .map(|(k, v)| block(k, true, &utf16(v), &[]))
+    .collect();
+    let strings = block(
+        "StringFileInfo",
+        true,
+        &[],
+        &[block("080404B0", true, &[], &fields)],
+    );
+    let vars = block(
+        "VarFileInfo",
+        true,
+        &[],
+        &[block("Translation", false, &[4, 8, 176, 4], &[])],
+    );
+    block("VS_VERSION_INFO", false, &fixed, &[strings, vars])
+}
 fn main() {
+    println!("cargo:rustc-link-lib=delayimp");
+    println!("cargo:rustc-link-arg=/DELAYLOAD:mfplat.dll");
     let mut res = vec![];
     entry(&mut res, 0, 0, &[]);
+    entry(&mut res, 16, 1, &version_info());
     for (i, color) in [0x79848f, 0x307eda, 0x049c6a, 0xd68608, 0xd54442]
         .into_iter()
         .enumerate()
@@ -87,4 +154,5 @@ fn main() {
     fs::write(&f, res).unwrap();
     println!("cargo:rustc-link-arg={}", f.display());
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=Cargo.toml");
 }

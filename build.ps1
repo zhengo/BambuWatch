@@ -14,10 +14,14 @@ if (Test-Path '.tools\sdk') {
   $env:LIB="$vc\lib\x64;$um;$ucrt;$env:LIB"
   $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$vc\bin\Hostx64\x64\link.exe"
 }
-if ($Task -eq 'release') {
-  $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C target-feature=+crt-static'
+if ($Task -in @('release','package')) {
+  $env:CARGO_ENCODED_RUSTFLAGS=@('-C','target-feature=+crt-static',"--remap-path-prefix=$PSScriptRoot=.","--remap-path-prefix=$env:USERPROFILE=home") -join [char]31
   cargo build --release --locked
   if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+  if ($Task -eq 'package') {
+    & "$PSScriptRoot\package.ps1"
+    return
+  }
   New-Item -Path dist -ItemType Directory -Force | Out-Null
   Copy-Item -LiteralPath target\release\bambuwatch.exe -Destination dist\BambuWatch.exe
   Get-Item dist\BambuWatch.exe | Select-Object Name,Length

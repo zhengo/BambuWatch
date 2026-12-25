@@ -58,6 +58,45 @@ impl App {
             ..Default::default()
         }
     }
+    // NOTIFYICONDATAW.szTip has space for 127 UTF-16 units and the terminator.
+    // Reserve room for status and finish time before shortening device names.
+    pub(crate) fn append_tray_rows(&self, text: &mut String) {
+        let count = self.slots.len().min(4);
+        if count == 0 {
+            return;
+        }
+        let budget = 127usize.saturating_sub(text.encode_utf16().count()) / count;
+        for (d, s) in self.cfg.devices.iter().zip(&self.slots).take(count) {
+            let m = &s.monitor;
+            let mut status = m.label().to_string();
+            if m.online()
+                && m.value.active()
+                && let Some(p) = m.value.percent
+            {
+                status.push_str(&format!(" {p}%"));
+            }
+            if let Some(end) = panel::completion(m) {
+                if count == 4 {
+                    status.push_str(&format!(" {end}"))
+                } else {
+                    status.push_str(&format!(" 预计{end} 完成"))
+                }
+            }
+            let mut room = budget
+                .saturating_sub(status.encode_utf16().count() + 3)
+                .min(12);
+            text.push('\n');
+            for ch in d.name.chars() {
+                if room < ch.len_utf16() {
+                    break;
+                }
+                text.push(if ch.is_control() { ' ' } else { ch });
+                room -= ch.len_utf16();
+            }
+            text.push_str("  ");
+            text.push_str(&status);
+        }
+    }
     pub fn tray(&mut self, add: bool) {
         unsafe {
             let mut rank = self
@@ -77,22 +116,7 @@ impl App {
             if self.slots.is_empty() {
                 text.push_str("\n点击查看和添加局域网打印机")
             }
-            for (d, s) in self.cfg.devices.iter().zip(&self.slots).take(4) {
-                let m = &s.monitor;
-                text.push_str(&format!(
-                    "\n{}  {}",
-                    d.name.chars().take(12).collect::<String>(),
-                    m.label()
-                ));
-                if m.online() && m.value.active() {
-                    if let Some(p) = m.value.percent {
-                        text.push_str(&format!(" {p}%"))
-                    }
-                    if let Some(n) = m.value.minutes {
-                        text.push_str(&format!(" 余{n}分"))
-                    }
-                }
-            }
+            self.append_tray_rows(&mut text);
             if !add && self.tray_ready && text == self.tray_text && rank == self.tray_rank {
                 return;
             }
@@ -391,6 +415,10 @@ impl App {
                 self.edit_brush = CreateSolidBrush(bgr(self.theme.dim));
                 self.refresh()
             }
+            WM_POWERBROADCAST if w == 4 && self.video.is_some() => {
+                self.hide();
+                return Some(1);
+            }
             WM_POWERBROADCAST if w == 18 => {
                 for i in 0..self.slots.len() {
                     self.slots[i].monitor.down = None;
@@ -599,6 +627,7 @@ pub fn run() {
             DispatchMessageW(&msg);
         }
         let mut a = APP.with(|a| a.borrow_mut().take().unwrap());
+        a.video.take();
         Shell_NotifyIconW(NIM_DELETE, &a.nid());
         a.clear_edits();
         DeleteObject(a.edit_brush);

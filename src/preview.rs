@@ -55,7 +55,7 @@ fn native_panel() {
                 model: "H2D Pro".into(),
             })
         }
-        render(&mut a, "pair");
+        render(&a, "pair");
         for (i, d) in a.near.drain(..).enumerate() {
             let mut monitor = Monitor::default();
             let r = status::Reading {
@@ -88,14 +88,41 @@ fn native_panel() {
             });
         }
         a.theme = Theme::get(false);
-        render(&mut a, "overview");
+        render(&a, "overview");
         assert_eq!(a.ids(), [1, 0, 2]);
+        assert!(a.video.is_none());
+        let mut tip = "竹哨 · 3/3 在线".to_string();
+        a.append_tray_rows(&mut tip);
+        assert_eq!(tip.matches("预计").count(), 2);
+        assert!(tip.lines().last().unwrap().ends_with("完成"));
+        assert!(!tip.contains("余"));
+        assert!(tip.encode_utf16().count() <= 127);
+        let names = a
+            .cfg
+            .devices
+            .iter()
+            .map(|d| d.name.clone())
+            .collect::<Vec<_>>();
+        for d in &mut a.cfg.devices {
+            d.name = "多设备测试打印工作室 · 远端打印机".into()
+        }
+        let mut long_tip = "竹哨 · 3/3 在线".to_string();
+        a.append_tray_rows(&mut long_tip);
+        assert!(long_tip.encode_utf16().count() <= 127 && long_tip.ends_with("完成"));
+        for (d, name) in a.cfg.devices.iter_mut().zip(names) {
+            d.name = name
+        }
         a.page = Detail(1);
-        render(&mut a, "detail");
+        render(&a, "detail");
+        a.page = Camera(0);
+        render(&a, "camera");
+        a.video = Some(camera::Session::color_sample());
+        render(&a, "solid-color-test");
+        a.video.take();
         a.page = Metrics(1);
-        render(&mut a, "metrics");
+        render(&a, "metrics");
         a.page = Health(1);
-        render(&mut a, "health");
+        render(&a, "health");
         a.page = Mini;
         a.card = drill::Card {
             title: "竹哨 · 模拟提醒（不影响打印）".into(),
@@ -104,17 +131,17 @@ fn native_panel() {
             tone: 4,
             ..Default::default()
         };
-        render(&mut a, "mini");
+        render(&a, "mini");
         a.page = Options;
-        render(&mut a, "settings");
+        render(&a, "settings");
         a.dpi = 144;
         a.page = Home;
         a.theme = Theme::get(true);
-        render(&mut a, "dark");
+        render(&a, "dark");
         DeleteObject(a.edit_brush);
     }
 }
-fn render(a: &mut App, stem: &str) {
+fn render(a: &App, stem: &str) {
     unsafe {
         let (w, h) = if a.page == Mini {
             (scaled(drill::SMALL_W, a.dpi), scaled(drill::SMALL_H, a.dpi))
@@ -137,11 +164,29 @@ fn render(a: &mut App, stem: &str) {
             let mut c = Canvas::new(dc, a.dpi, a.theme, None);
             a.draw(&mut c);
             assert!(c.hits.len() >= if a.page == Mini { 2 } else { 3 });
+            if stem == "overview" {
+                for (row, index) in [1usize, 0, 2].into_iter().enumerate() {
+                    let y = 137 + row as i32 * 111;
+                    let hit = |x| {
+                        c.hits
+                            .iter()
+                            .rev()
+                            .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+                            .map(|(_, a)| *a)
+                    };
+                    assert_eq!(hit(368), Some(Go(Camera(index))));
+                    assert_eq!(hit(100), Some(Go(Detail(index))));
+                }
+            }
         }
         GdiFlush();
         let bytes = std::slice::from_raw_parts(ptr as *const u8, (w * h * 4) as usize);
         assert!(bytes.iter().any(|v| *v > 0));
-        if std::env::var_os("BW_PREVIEW").is_some() {
+        if stem == "solid-color-test" {
+            let center = ((217 * w + 202) * 4) as usize;
+            assert_eq!(&bytes[center..center + 3], &[0x56, 0x34, 0x12]);
+        }
+        if a.video.is_none() && std::env::var_os("BW_PREVIEW").is_some() {
             let mut buf = b"BM".to_vec();
             for v in [
                 (bytes.len() + 54) as i32,

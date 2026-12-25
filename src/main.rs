@@ -1,9 +1,12 @@
 #![windows_subsystem = "windows"]
+mod camera;
+mod decoder;
 mod discovery;
 mod drill;
 mod mqtt;
 mod paint;
 mod panel;
+mod rtsp;
 mod status;
 mod store;
 mod telemetry;
@@ -43,6 +46,7 @@ enum Page {
     Options,
     History,
     Detail(usize),
+    Camera(usize),
     Metrics(usize),
     Health(usize),
     Fields(usize),
@@ -112,6 +116,7 @@ struct App {
     dpi: i32,
     theme: Theme,
     page: Page,
+    video: Option<camera::Session>,
     offset: usize,
     history: Vec<String>,
     hover: Option<Action>,
@@ -153,6 +158,7 @@ impl App {
             dpi: 96,
             theme,
             page: Home,
+            video: None,
             offset: 0,
             history: vec![],
             hover: None,
@@ -361,6 +367,13 @@ impl App {
         ids
     }
     fn go(&mut self, p: Page) {
+        self.video.take();
+        if let Camera(i) = p {
+            self.video = Some(camera::Session::start(
+                self.cfg.devices[i].clone(),
+                self.hwnd,
+            ));
+        }
         let expand = self.page == Mini && p != Mini && self.visible();
         if self.page == Mini && p != Mini {
             unsafe {
@@ -500,7 +513,7 @@ impl App {
             Go(p) => self.go(p),
             Back => self.go(match self.page {
                 Edit(_) => Devices,
-                Metrics(i) | Fields(i) | Health(i) => Detail(i),
+                Camera(i) | Metrics(i) | Fields(i) | Health(i) => Detail(i),
                 Record(_) => History,
                 _ => Home,
             }),

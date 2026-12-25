@@ -1,9 +1,13 @@
 [package]
 name = "bambuwatch"
-version = "1.1.0"
+version = "1.2.0"
+license = "MIT"
+description = "Windows tray monitor for multiple Bambu Lab printers on a LAN"
 edition = "2024"
 
 [dependencies]
+md5 = "0.8"
+windows = { version = "0.62", features = ["Win32_Media_MediaFoundation","Win32_System_Com"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = {version = "0.6", features = ["all"]}

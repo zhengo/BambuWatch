@@ -12,25 +12,45 @@ fn mins(v: Option<u32>) -> String {
 fn temp(v: Option<i32>) -> String {
     v.map(|n| format!("{n}°C")).unwrap_or_else(|| "—".into())
 }
-fn eta(v: Option<u32>) -> String {
-    if let Some(n) = v {
-        let t = store::time();
-        let minutes = t.wHour as u32 * 60 + t.wMinute as u32 + n;
-        format!(
-            "预计 {}{:02}:{:02}",
-            if minutes >= 2880 {
-                format!("{} 天后 ", minutes / 1440)
-            } else if minutes >= 1440 {
-                "明天 ".into()
-            } else {
-                String::new()
-            },
-            (minutes / 60) % 24,
-            minutes % 60
-        )
-    } else {
-        String::new()
+pub(crate) fn completion_at(current_minute: u32, remaining: u32) -> String {
+    let end = u64::from(current_minute) + u64::from(remaining);
+    let day = match end / 1440 {
+        0 => "今天".to_owned(),
+        1 => "明天".to_owned(),
+        2 => "后天".to_owned(),
+        days => format!("{days} 天后"),
+    };
+    format!("{day} {:02}:{:02}", end / 60 % 24, end % 60)
+}
+pub(crate) fn completion(m: &Monitor) -> Option<String> {
+    let r = &m.value;
+    if !m.online()
+        || r.cancelled()
+        || !matches!(r.state.as_str(), "RUNNING" | "PREPARE" | "SLICING")
+    {
+        return None;
     }
+    let remaining = r.minutes?;
+    let t = store::time();
+    Some(completion_at(
+        u32::from(t.wHour) * 60 + u32::from(t.wMinute),
+        remaining,
+    ))
+}
+fn eta(m: &Monitor) -> String {
+    completion(m)
+        .map(|s| format!("预计{s} 完成"))
+        .unwrap_or_default()
+}
+
+#[test]
+fn completion_times() {
+    assert_eq!(completion_at(9 * 60 + 5, 5), "今天 09:10");
+    assert_eq!(completion_at(23 * 60 + 55, 5), "明天 00:00");
+    assert_eq!(completion_at(21 * 60, 203), "明天 00:23");
+    assert_eq!(completion_at(23 * 60, 412), "明天 05:52");
+    assert_eq!(completion_at(10 * 60, 2880), "后天 10:00");
+    assert_eq!(completion_at(0, 4320), "3 天后 00:00");
 }
 impl App {
     pub fn draw(&self, c: &mut Canvas) {
@@ -63,6 +83,7 @@ impl App {
                 Edit(i) if i < NEAR => "编辑打印机",
                 Edit(_) => "连接打印机",
                 Detail(_) => "设备详情",
+                Camera(_) => "实时画面",
                 Metrics(_) => "实时参数",
                 Fields(_) => "设备上报数值",
                 Health(_) => "告警与保养",
@@ -77,6 +98,7 @@ impl App {
             Options => self.options(c),
             History => self.events(c),
             Detail(i) => self.detail(c, i),
+            Camera(i) => self.camera_page(c, i),
             Metrics(i) | Fields(i) => self.metrics_page(c, i),
             Health(i) | Record(i) => self.message_page(c, i),
             Mini => unreachable!(),
@@ -297,20 +319,10 @@ impl App {
                 t.warn,
             );
         }
-        c.right(263, y + 12, 98, 31, m.label(), 13, true, tone);
-        c.glyph(
-            366,
-            y + 13,
-            20,
-            30,
-            if self.page == Devices {
-                '\u{e70f}'
-            } else {
-                '\u{e76c}'
-            },
-            12,
-            t.sub,
-        );
+        c.right(261, y + 12, 80, 31, m.label(), 13, true, tone);
+        if self.page == Devices {
+            c.glyph(352, y + 12, 32, 32, '\u{e70f}', 13, t.sub);
+        }
         if self.page == Devices || !m.online() || !r.active() && m.severity == 0 {
             c.text(
                 21,
@@ -389,10 +401,151 @@ impl App {
                     false,
                     t.fg,
                 );
-                c.right(218, y + 77, 165, 25, &eta(r.minutes), 13, false, t.sub)
+                c.right(218, y + 77, 165, 25, &eta(m), 13, false, t.sub)
             }
         }
-        c.hit(10, y + 3, 384, 104, a)
+        c.hit(10, y + 3, 384, 104, a);
+        if self.page == Home {
+            let cam = Go(Camera(i));
+            c.fill(
+                352,
+                y + 12,
+                32,
+                31,
+                8,
+                if c.hover == Some(cam) {
+                    t.accent
+                } else {
+                    t.tint
+                },
+            );
+            c.glyph(
+                352,
+                y + 12,
+                32,
+                31,
+                '\u{e714}',
+                16,
+                if c.hover == Some(cam) {
+                    0xffffff
+                } else {
+                    t.accent
+                },
+            );
+            c.hit(350, y + 9, 36, 37, cam);
+        }
+    }
+
+    fn camera_page(&self, c: &mut Canvas, i: usize) {
+        let t = c.theme;
+        let d = &self.cfg.devices[i];
+        let m = &self.slots[i].monitor;
+        let r = &m.value;
+        let tone = t.tone(m.rank());
+        c.text(20, 59, 258, 36, &d.name, 18, true, t.fg);
+        let view = self
+            .video
+            .as_ref()
+            .map(camera::Session::view)
+            .unwrap_or(camera::View::Connecting);
+        use camera::View::*;
+        let (tag, color) = match &view {
+            Connecting => ("正在连接", t.sub),
+            Live(_) => ("实况中", t.accent),
+            Error(_) => ("已断开", t.warn),
+        };
+        c.fill(304, 73, 8, 8, 4, color);
+        c.text(320, 59, 65, 36, tag, 14, true, color);
+        c.fill(20, 99, 364, 236, 8, 0x12171b);
+        let mut retry = false;
+        match view {
+            Live(f) => unsafe {
+                let mut info = BITMAPINFO::default();
+                info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+                info.bmiHeader.biWidth = f.width as i32;
+                info.bmiHeader.biHeight = -(f.height as i32);
+                info.bmiHeader.biPlanes = 1;
+                info.bmiHeader.biBitCount = 32;
+                let w = (236 * f.width / f.height).clamp(1, 364) as i32;
+                let h = (364 * f.height / f.width).clamp(1, 236) as i32;
+                StretchDIBits(
+                    c.dc,
+                    c.p(20 + (364 - w) / 2),
+                    c.p(99 + (236 - h) / 2),
+                    c.p(w),
+                    c.p(h),
+                    0,
+                    0,
+                    f.width as i32,
+                    f.height as i32,
+                    f.pixels.as_ptr().cast(),
+                    &info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+            },
+            Connecting => {
+                c.glyph(20, 165, 364, 45, '\u{e714}', 28, 0xb6c7ce);
+                c.center(20, 215, 364, 28, "正在连接打印机相机…", 14, false, 0xe1e9ed);
+            }
+            Error(msg) => {
+                retry = true;
+                c.center(20, 157, 364, 32, "暂时无法查看画面", 16, true, 0xffffff);
+                c.wrap(55, 199, 294, 70, msg, 14, 0xc4cfd6);
+            }
+        }
+        c.text(20, 345, 96, 27, m.label(), 15, true, tone);
+        c.right(
+            118,
+            345,
+            265,
+            27,
+            &if m.online() && r.active() {
+                format!(
+                    "{}    {}",
+                    r.percent.map(|n| format!("{n}%")).unwrap_or_default(),
+                    eta(m)
+                )
+            } else {
+                d.model.clone()
+            },
+            14,
+            true,
+            t.fg,
+        );
+        c.text(
+            20,
+            375,
+            364,
+            25,
+            if m.severity > 0 {
+                &m.detail
+            } else if r.file.is_empty() || !m.online() {
+                &d.model
+            } else {
+                &r.file
+            },
+            13,
+            false,
+            if m.severity > 0 { tone } else { t.sub },
+        );
+        c.line(412);
+        c.center(
+            14,
+            425,
+            376,
+            27,
+            "仅在本页连接相机，离开后自动断开",
+            13,
+            false,
+            t.sub,
+        );
+        c.button(20, 473, 177, 39, "返回概览", false, Go(Home));
+        if retry {
+            c.button(207, 473, 177, 39, "重新连接", true, Go(Camera(i)))
+        } else {
+            c.button(207, 473, 177, 39, "关闭画面", true, Back)
+        }
     }
 
     fn detail(&self, c: &mut Canvas, i: usize) {
@@ -456,7 +609,11 @@ impl App {
             ),
         ];
         if r.active() && m.online() {
-            vals.push(("预计剩余", mins(r.minutes)))
+            if let Some(end) = completion(m) {
+                vals.push(("预计完成", format!("{end}  ·  剩余 {}", mins(r.minutes))))
+            } else {
+                vals.push(("预计剩余", mins(r.minutes)))
+            }
         } else {
             vals.push(("收到上报", format!("{} 条", m.reports)))
         }
@@ -511,7 +668,8 @@ impl App {
         } else {
             c.button(20, 435, 364, 35, "查看设备上报数值", false, Go(Fields(i)))
         }
-        c.button(20, 481, 364, 35, "编辑设备与访问码", false, Go(Edit(i)))
+        c.button(20, 481, 177, 35, "查看实时画面", true, Go(Camera(i)));
+        c.button(207, 481, 177, 35, "编辑设备与访问码", false, Go(Edit(i)))
     }
     pub fn metrics(&self, i: usize) -> Vec<(String, String)> {
         let m = &self.slots[i].monitor;
@@ -802,7 +960,11 @@ impl App {
             484,
             364,
             30,
-            "竹哨   1.1.0     ·     Windows 11   /   x64",
+            concat!(
+                "竹哨   ",
+                env!("CARGO_PKG_VERSION"),
+                "     ·     Windows 11   /   x64"
+            ),
             12,
             false,
             t.sub,
