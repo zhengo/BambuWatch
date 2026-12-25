@@ -4,11 +4,11 @@
 
 **[下载 Windows 11 x64 免安装版 · 1.6.1](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-guide.html)　[版本记录](CHANGELOG.md)
 
-免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases)
+免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [移动端进展](#移动端进展)
 
-[![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/overview.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/overview.png)
+[![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
 
-图片打不开时，可查看[概览](docs/overview.png)、[全部监控](docs/wall.png)、[扫码配对](docs/pair.png)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
+图片打不开时，可查看[概览](docs/home.webp)、[全部监控](docs/grid.webp)、[扫码配对](docs/scan.webp)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
 
 ## 第一次使用
 
@@ -32,7 +32,7 @@
 
 点设备右侧的相机只连接这一台。点首页「全部监控」会平铺所有已配对设备，按屏幕比例和设备数自动调整行列。每一路可单独重试。点击画面全屏，用左右方向键切换，按 Esc 返回平铺，再按一次回首页。
 
-[![全部监控操作示意，单路点按放大，暂时无法显示画面时可单独重试](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/wall.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/wall.png)
+[![全部监控操作示意，单路点按放大，暂时无法显示画面时可单独重试](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
 
 全屏与平铺复用连接。退出监控后断开视频，状态订阅继续运行。相机仅按需连接，不录像、不上传画面。多人同时查看同一台打印机时，固件可能限制并发。
 
@@ -43,13 +43,15 @@
 - **电脑发给手机**　点左侧二维码，勾选设备并生成扫码邀请。手机点「＋」扫码，核对两端标识，电脑点「允许」。
 - **手机发给电脑**　点右侧向下箭头「从手机接收」，生成接收码。手机选设备、点「下一步」扫码。核对台数和标识，电脑允许接收后手机确认发送。
 
-[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/pair.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair.png)
+[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/scan.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/scan.webp)
 
 在线邀请限同一私有子网，有效 2 分钟，每批 1 至 16 台。访问码随所选设备加密传输。相同序列号保留已有记录，地址冲突时整批取消。手机无法直连电脑时，电脑还可选「离线加密码」，每批最多 3 台，手机扫码后输入另行显示的临时口令。详见[扫码说明](docs/PD3.md)。
 
-### iPhone 版
+## 移动端进展
 
-同一局域网内可查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。**尚未在 App Store 上架。**
+**iPhone 版** 已支持在同一局域网内查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。**尚未在 App Store 上架。**
+
+**Android（安卓）** 和 **HarmonyOS（鸿蒙）** 均已列入开发计划，尚未发布。
 
 ## 使用边界和故障排查
 
