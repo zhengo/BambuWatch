@@ -39,7 +39,7 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 电脑显示二维码，手机负责扫描。电脑、手机和打印机需在同一可信内网网段。先确认要把设备添加到哪一端。
 
-[![双向配对示意](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/pair.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair.png)
+[![双向配对示意](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/pair.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair.png)
 
 在线邀请两分钟内有效，每次可选 1 至 16 台。请核对两端显示的标识，和预期不符就拒绝。电脑接收时，手机还需确认发送。访问码随所选设备一起加密传输。序列号已存在时保留原记录，若地址与另一台设备冲突，本批不导入。没有收到回执时，先在接收端查看设备列表。
 

@@ -43,7 +43,7 @@
 - **电脑发给手机**　点左侧二维码，勾选设备并生成扫码邀请。手机点「＋」扫码，核对两端标识，电脑点「允许」。
 - **手机发给电脑**　点右侧向下箭头「从手机接收」，生成接收码。手机选设备、点「下一步」扫码。核对台数和标识，电脑允许接收后手机确认发送。
 
-[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/pair.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair.png)
+[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/pair.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair.png)
 
 在线邀请限同一私有子网，有效 2 分钟，每批 1 至 16 台。访问码随所选设备加密传输。相同序列号保留已有记录，地址冲突时整批取消。手机无法直连电脑时，电脑还可选「离线加密码」，每批最多 3 台，手机扫码后输入另行显示的临时口令。详见[扫码说明](docs/PD3.md)。
 
