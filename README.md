@@ -4,7 +4,7 @@
 
 **[下载 Windows 11 x64 免安装版 · 1.6.4](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)　[版本记录](CHANGELOG.md)
 
-免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [移动端进展](#移动端进展)
+免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [其他平台进展](#其他平台进展)
 
 [![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
 
@@ -51,11 +51,11 @@
 
 在线邀请限同一私有子网，有效 2 分钟，每批 1 至 16 台。访问码随所选设备加密传输。相同序列号保留已有记录，地址冲突时整批取消。手机无法直连电脑时，电脑还可选「离线加密码」，每批最多 3 台，手机扫码后输入另行显示的临时口令。详见[扫码说明](docs/PD3.md)。
 
-## 移动端进展
+## 其他平台进展
 
 **iPhone 版** 已支持在同一局域网内查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。**尚未在 App Store 上架。**
 
-**Android（安卓）** 和 **HarmonyOS（鸿蒙）** 均已列入开发计划，尚未发布。
+macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中，尚未发布。
 
 ## 使用边界和故障排查
 
