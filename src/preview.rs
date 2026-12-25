@@ -29,7 +29,7 @@ fn pair_form() {
         assert_eq!(read_edit(a.edits[1]), "10.0.1.2");
         assert_eq!(read_edit(a.edits[2]), "239000000000001");
         assert_eq!(read_edit(a.edits[3]), "");
-        a.act(Save);
+        a.save_device(NEAR);
         assert!(!a.error.is_empty());
         assert!(a.cfg.devices.is_empty());
         a.act(Back);
@@ -141,7 +141,10 @@ fn native_panel() {
         DeleteObject(a.edit_brush);
     }
 }
-fn render(a: &App, stem: &str) {
+pub(crate) fn render(a: &App, stem: &str) {
+    let _ = render_with_hits(a, stem);
+}
+pub(crate) fn render_with_hits(a: &App, stem: &str) -> Vec<(RECT, Action)> {
     unsafe {
         let (w, h) = if a.page == Mini {
             (scaled(drill::SMALL_W, a.dpi), scaled(drill::SMALL_H, a.dpi))
@@ -160,8 +163,8 @@ fn render(a: &App, stem: &str) {
         let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut ptr, null_mut(), 0);
         assert!(!bitmap.is_null());
         let old = SelectObject(dc, bitmap);
-        {
-            let mut c = Canvas::new(dc, a.dpi, a.theme, None);
+        let hits = {
+            let mut c = Canvas::new(dc, a.dpi, a.theme, a.hover);
             a.draw(&mut c);
             assert!(c.hits.len() >= if a.page == Mini { 2 } else { 3 });
             if stem == "overview" {
@@ -178,7 +181,8 @@ fn render(a: &App, stem: &str) {
                     assert_eq!(hit(100), Some(Go(Detail(index))));
                 }
             }
-        }
+            std::mem::take(&mut c.hits)
+        };
         GdiFlush();
         let bytes = std::slice::from_raw_parts(ptr as *const u8, (w * h * 4) as usize);
         assert!(bytes.iter().any(|v| *v > 0));
@@ -211,5 +215,6 @@ fn render(a: &App, stem: &str) {
         SelectObject(dc, old);
         DeleteObject(bitmap);
         DeleteDC(dc);
+        hits
     }
 }

@@ -52,6 +52,19 @@ fn completion_times() {
     assert_eq!(completion_at(10 * 60, 2880), "后天 10:00");
     assert_eq!(completion_at(0, 4320), "3 天后 00:00");
 }
+#[cfg(feature = "pairing")]
+pub(crate) fn pair_hint(a: Option<Action>) -> Option<&'static str> {
+    match a {
+        Some(Go(ToPhone)) => Some("显示二维码给手机"),
+        Some(Go(FromPhone)) => Some(if cfg!(any(feature = "simulation", feature = "lab")) {
+            "输入手机验证码"
+        } else {
+            "从手机接收"
+        }),
+        _ => None,
+    }
+}
+
 impl App {
     pub fn draw(&self, c: &mut Canvas) {
         if self.page == Mini {
@@ -63,7 +76,41 @@ impl App {
         if self.page == Home {
             c.logo(20, 17);
             c.text(62, 12, 52, 40, "竹哨", 21, true, t.fg);
-            c.text(113, 16, 120, 36, "BambuWatch", 13, false, t.sub);
+            if self.slots.is_empty() {
+                c.text(111, 16, 87, 36, "BambuWatch", 12, false, t.sub);
+            } else {
+                let hot = c.hover == Some(AllCameras);
+                c.fill(110, 17, 84, 32, 8, if hot { 0x00855c } else { t.tint });
+                let ink = if hot { 0xffffff } else { t.accent };
+                for x in [118, 125] {
+                    for y in [27, 34] {
+                        c.fill(x, y, 5, 5, 1, ink);
+                    }
+                }
+                c.text(136, 17, 56, 32, "全部监控", 12, true, ink);
+                c.hit(110, 15, 84, 36, AllCameras);
+            }
+            c.fill(201, 17, 108, 32, 9, t.dim);
+            for (x, by_name, label) in [(203, false, "按状态"), (255, true, "按名称")] {
+                let action = SortByName(by_name);
+                let active = self.cfg.sort_by_name == by_name;
+                if active {
+                    c.fill(x, 19, 52, 28, 7, 0x00855c)
+                } else if c.hover == Some(action) {
+                    c.fill(x, 19, 52, 28, 7, t.tint)
+                }
+                c.center(
+                    x,
+                    19,
+                    52,
+                    28,
+                    label,
+                    12,
+                    active,
+                    if active { 0xffffff } else { t.fg },
+                );
+                c.hit(x, 15, 52, 36, action);
+            }
             c.icon(
                 316,
                 17,
@@ -75,11 +122,49 @@ impl App {
                 Mute,
             );
         } else {
-            c.icon(12, 17, '\u{e72b}', Back);
+            if self.page == Devices
+                && cfg!(any(
+                    feature = "simulation",
+                    feature = "lab",
+                    feature = "scan"
+                ))
+            {
+                c.logo(15, 17)
+            } else {
+                c.icon(12, 17, '\u{e72b}', Back);
+            }
             let title = match self.page {
                 History => "事件记录",
                 Options => "偏好设置",
+                Diagnostics => "诊断日志",
+                #[cfg(feature = "scan")]
+                Devices => {
+                    if cfg!(feature = "scan-lan") {
+                        "设备管理 · 扫码测试"
+                    } else {
+                        "设备管理 · 扫码演示"
+                    }
+                }
+                #[cfg(feature = "simulation")]
+                Devices => "设备管理 · 离线模拟",
+                #[cfg(all(feature = "lab", not(feature = "simulation")))]
+                Devices => "设备管理 · 联调",
+                #[cfg(not(any(feature = "simulation", feature = "lab", feature = "scan")))]
                 Devices => "设备管理",
+                #[cfg(feature = "pairing")]
+                FromPhone => {
+                    if cfg!(any(
+                        feature = "simulation",
+                        feature = "lab",
+                        feature = "scan"
+                    )) {
+                        "输入手机验证码"
+                    } else {
+                        "从手机接收"
+                    }
+                }
+                #[cfg(feature = "pairing")]
+                ToPhone => "显示二维码给手机",
                 Edit(i) if i < NEAR => "编辑打印机",
                 Edit(_) => "连接打印机",
                 Detail(_) => "设备详情",
@@ -94,14 +179,17 @@ impl App {
         }
         c.icon(354, 17, '\u{e8bb}', Hide);
         match self.page {
+            #[cfg(feature = "pairing")]
+            FromPhone | ToPhone => self.draw_pair(c),
             Home | Devices => self.dashboard(c),
             Options => self.options(c),
             History => self.events(c),
+            Diagnostics => self.diagnostics_page(c),
             Detail(i) => self.detail(c, i),
             Camera(i) => self.camera_page(c, i),
             Metrics(i) | Fields(i) => self.metrics_page(c, i),
             Health(i) | Record(i) => self.message_page(c, i),
-            Mini => unreachable!(),
+            Mini | Wall => unreachable!(),
             Edit(i) => self.edit_form(c, i),
         }
     }
@@ -120,7 +208,9 @@ impl App {
             .iter()
             .filter(|s| s.monitor.online() && s.monitor.value.active())
             .count();
-        let title = if total == 0 {
+        let title = if self.page == Home && !self.error.is_empty() {
+            self.error.clone()
+        } else if total == 0 {
             if ids.is_empty() {
                 if self.scanning {
                     "正在搜寻局域网设备".into()
@@ -137,22 +227,54 @@ impl App {
         } else {
             format!("{online}/{total} 在线    ·    {busy} 台任务进行中")
         };
-        c.text(
-            20,
-            66,
-            268,
-            32,
-            &title,
-            14,
-            true,
-            if alerts > 0 { t.red } else { t.fg },
-        );
-        if self.scanning {
-            c.right(275, 65, 108, 34, "正在发现…", 13, false, t.accent);
+        if cfg!(feature = "pairing") && self.page == Devices {
+            #[cfg(feature = "pairing")]
+            {
+                let hint = pair_hint(c.hover);
+                let preview = cfg!(any(
+                    feature = "lab",
+                    feature = "simulation",
+                    feature = "scan"
+                ));
+                let status = if preview {
+                    format!("{total} 台样机")
+                } else {
+                    title
+                };
+                let color = if hint.is_some() {
+                    t.accent
+                } else if alerts > 0 && !preview {
+                    t.red
+                } else {
+                    t.fg
+                };
+                c.text(20, 62, 264, 38, hint.unwrap_or(&status), 14, true, color);
+                c.pair_icons();
+                #[cfg(not(any(feature = "simulation", feature = "lab", feature = "scan")))]
+                c.icon(316, 17, '\u{e72c}', Scan);
+            }
         } else {
-            c.glyph(285, 66, 26, 32, '\u{e72c}', 13, t.accent);
-            c.text(314, 66, 74, 32, "发现设备", 13, true, t.accent);
-            c.hit(278, 63, 106, 38, Scan)
+            c.text(
+                20,
+                66,
+                268,
+                32,
+                &title,
+                14,
+                true,
+                if alerts > 0 || !self.error.is_empty() {
+                    t.red
+                } else {
+                    t.fg
+                },
+            );
+            if self.scanning {
+                c.right(275, 65, 108, 34, "正在发现…", 13, false, t.accent);
+            } else {
+                c.glyph(285, 66, 26, 32, '\u{e72c}', 13, t.accent);
+                c.text(314, 66, 74, 32, "发现设备", 13, true, t.accent);
+                c.hit(278, 63, 106, 38, Scan)
+            }
         }
         if ids.is_empty() {
             c.fill(165, 164, 74, 74, 22, t.tint);
@@ -198,11 +320,29 @@ impl App {
             } else if self.muted > now() {
                 "提示音已暂时关闭，点击右上角恢复"
             } else {
-                "局域网只读监控   ·   关闭面板后继续运行"
+                if cfg!(feature = "scan") {
+                    "仅虚构设备  ·  扫码后在电脑点一次允许"
+                } else if cfg!(feature = "simulation") {
+                    "虚构设备  ·  不接入网络，不保存配对"
+                } else if cfg!(feature = "lab") {
+                    "仅接收虚构设备  ·  退出后清空"
+                } else {
+                    "局域网只读监控   ·   关闭面板后继续运行"
+                }
             };
             c.center(14, 444, 376, 27, msg, 12, false, t.sub)
         }
         c.fill(0, 479, W, 1, 0, t.line);
+        if cfg!(any(
+            feature = "simulation",
+            feature = "lab",
+            feature = "scan"
+        )) && self.page == Devices
+        {
+            c.text(20, 485, 272, 39, "不连接打印机或摄像头", 13, true, t.fg);
+            c.button(290, 487, 94, 35, "退出", false, Exit);
+            return;
+        }
         let links = if self.page == Home {
             [
                 ('\u{e81c}', "事件记录", Go(History)),
@@ -284,7 +424,13 @@ impl App {
         let m = &self.slots[i].monitor;
         let r = &m.value;
         let t = c.theme;
-        let tone = t.tone(m.rank());
+        let preview = self.page == Devices
+            && cfg!(any(
+                feature = "simulation",
+                feature = "lab",
+                feature = "scan"
+            ));
+        let tone = if preview { t.accent } else { t.tone(m.rank()) };
         let a = Go(if self.page == Devices {
             Edit(i)
         } else {
@@ -319,8 +465,13 @@ impl App {
                 t.warn,
             );
         }
-        c.right(261, y + 12, 80, 31, m.label(), 13, true, tone);
-        if self.page == Devices {
+        if preview {
+            c.fill(308, y + 13, 76, 27, 7, t.tint);
+            c.center(308, y + 13, 76, 27, "模拟设备", 12, true, t.accent)
+        } else {
+            c.right(261, y + 12, 80, 31, m.label(), 13, true, tone)
+        }
+        if self.page == Devices && !preview {
             c.glyph(352, y + 12, 32, 32, '\u{e70f}', 13, t.sub);
         }
         if self.page == Devices || !m.online() || !r.active() && m.severity == 0 {
@@ -404,7 +555,9 @@ impl App {
                 c.right(218, y + 77, 165, 25, &eta(m), 13, false, t.sub)
             }
         }
-        c.hit(10, y + 3, 384, 104, a);
+        if !preview {
+            c.hit(10, y + 3, 384, 104, a);
+        }
         if self.page == Home {
             let cam = Go(Camera(i));
             c.fill(
@@ -459,31 +612,7 @@ impl App {
         c.fill(20, 99, 364, 236, 8, 0x12171b);
         let mut retry = false;
         match view {
-            Live(f) => unsafe {
-                let mut info = BITMAPINFO::default();
-                info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-                info.bmiHeader.biWidth = f.width as i32;
-                info.bmiHeader.biHeight = -(f.height as i32);
-                info.bmiHeader.biPlanes = 1;
-                info.bmiHeader.biBitCount = 32;
-                let w = (236 * f.width / f.height).clamp(1, 364) as i32;
-                let h = (364 * f.height / f.width).clamp(1, 236) as i32;
-                StretchDIBits(
-                    c.dc,
-                    c.p(20 + (364 - w) / 2),
-                    c.p(99 + (236 - h) / 2),
-                    c.p(w),
-                    c.p(h),
-                    0,
-                    0,
-                    f.width as i32,
-                    f.height as i32,
-                    f.pixels.as_ptr().cast(),
-                    &info,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-            },
+            Live(f) => wall::draw_frame(c, 20, 99, 364, 236, &f),
             Connecting => {
                 c.glyph(20, 165, 364, 45, '\u{e714}', 28, 0xb6c7ce);
                 c.center(20, 215, 364, 28, "正在连接打印机相机…", 14, false, 0xe1e9ed);
@@ -540,11 +669,16 @@ impl App {
             false,
             t.sub,
         );
-        c.button(20, 473, 177, 39, "返回概览", false, Go(Home));
+        let back = if self.camera_origin == Detail(i) {
+            "返回设备详情"
+        } else {
+            "返回概览"
+        };
         if retry {
+            c.button(20, 473, 177, 39, back, false, Back);
             c.button(207, 473, 177, 39, "重新连接", true, Go(Camera(i)))
         } else {
-            c.button(207, 473, 177, 39, "关闭画面", true, Back)
+            c.button(20, 473, 364, 39, back, true, Back)
         }
     }
 
@@ -941,11 +1075,12 @@ impl App {
             c.hit(16, y, 372, 64, Switch(i))
         }
         c.text(20, 398, 365, 31, &self.error, 12, false, t.sub);
-        c.button(20, 433, 176, 39, "测试通知", true, Test);
+        c.button(20, 433, 105, 39, "测试通知", true, Test);
+        c.button(270, 433, 114, 39, "诊断日志", false, Go(Diagnostics));
         c.button(
-            208,
+            134,
             433,
-            176,
+            127,
             39,
             if self.muted > now() {
                 "恢复提示音"
@@ -970,8 +1105,88 @@ impl App {
             t.sub,
         );
     }
+    fn diagnostics_page(&self, c: &mut Canvas) {
+        let t = c.theme;
+        let count = self.report.len();
+        c.button(282, 16, 60, 31, "刷新", false, Go(Diagnostics));
+        c.fill(20, 62, 364, 55, 8, t.tint);
+        c.text(
+            31,
+            66,
+            345,
+            24,
+            &format!(
+                "Windows {}   ·   本机保留最近 100 条",
+                env!("CARGO_PKG_VERSION")
+            ),
+            13,
+            true,
+            t.accent,
+        );
+        c.text(
+            31,
+            90,
+            345,
+            22,
+            if self.memory_only {
+                "写入失败，当前记录仅在内存中"
+            } else {
+                "只记时间、版本和事件类别，不自动发送。"
+            },
+            12,
+            false,
+            t.sub,
+        );
+        if count == 0 {
+            c.center(20, 224, 364, 44, "暂无诊断记录", 16, true, t.fg);
+        }
+        for (index, row) in self
+            .report
+            .iter()
+            .skip(self.offset)
+            .take(diagnostics::PER_PAGE)
+            .enumerate()
+        {
+            let y = 124 + index as i32 * 47;
+            let (id, description) = row.code.label();
+            c.text(21, y, 212, 20, &row.time(), 12, false, t.sub);
+            c.right(240, y, 143, 20, id, 12, true, t.accent);
+            c.text(21, y + 20, 363, 23, description, 13, true, t.fg);
+            c.line(y + 45);
+        }
+        if count > diagnostics::PER_PAGE {
+            self.pager(c, count, diagnostics::PER_PAGE)
+        }
+        let note = if self.asking {
+            "确定清空这台电脑上的全部诊断记录？"
+        } else if self.error.is_empty() {
+            "复制内容不含打印事件、设备信息或访问码"
+        } else {
+            &self.error
+        };
+        c.center(
+            10,
+            410,
+            384,
+            28,
+            note,
+            12,
+            false,
+            if self.asking { t.warn } else { t.sub },
+        );
+        if self.asking {
+            c.button(20, 478, 173, 36, "取消", false, Go(Diagnostics));
+            c.button(205, 478, 179, 36, "确认清空", true, ClearDiagnostics);
+        } else if count == 0 {
+            c.button(20, 478, 364, 36, "返回", false, Back)
+        } else {
+            c.button(20, 478, 119, 36, "清空日志", false, ClearDiagnostics);
+            c.button(151, 478, 233, 36, "复制诊断日志", true, CopyDiagnostics);
+        }
+    }
     fn events(&self, c: &mut Canvas) {
         let t = c.theme;
+        c.button(236, 16, 106, 31, "诊断日志", false, Go(Diagnostics));
         if self.history.is_empty() {
             c.center(
                 20,

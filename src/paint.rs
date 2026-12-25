@@ -176,9 +176,12 @@ impl Canvas {
             let old = SelectObject(self.dc, *f);
             SetTextColor(self.dc, bgr(color));
             let mut rect = self.rect(x, y, w, h);
+            let text = wide(s);
+            #[cfg(feature = "pairing")]
+            let text = zeroize::Zeroizing::new(text);
             DrawTextW(
                 self.dc,
-                wide(s).as_ptr(),
+                text.as_ptr(),
                 -1,
                 &mut rect,
                 flags | DT_NOPREFIX | DT_END_ELLIPSIS,
@@ -311,15 +314,82 @@ impl Canvas {
         );
         self.hit(x, y, w, h, a)
     }
+    #[cfg(feature = "pairing")]
+    pub fn pair_icons(&mut self) {
+        let t = self.theme;
+        for (x, page) in [(296, ToPhone), (344, FromPhone)] {
+            let a = Go(page);
+            let (bg, ink) = if self.hover == Some(a) {
+                (t.accent, t.bg)
+            } else {
+                (t.tint, t.accent)
+            };
+            self.fill(x, 62, 40, 38, 9, bg);
+            self.hit(x, 62, 40, 38, a);
+            if page == ToPhone {
+                // Three finder patterns and a short data motif, not a scannable code.
+                let l = x + 9;
+                let y = 70;
+                for (dx, dy) in [(0, 0), (12, 0), (0, 12)] {
+                    self.fill(l + dx, y + dy, 9, 9, 0, ink);
+                    self.fill(l + dx + 2, y + dy + 2, 5, 5, 0, bg);
+                    self.fill(l + dx + 3, y + dy + 3, 3, 3, 0, ink);
+                }
+                for (dx, dy, w, h) in [
+                    (12, 12, 3, 3),
+                    (18, 12, 3, 6),
+                    (15, 15, 3, 3),
+                    (12, 18, 3, 3),
+                    (18, 19, 3, 2),
+                ] {
+                    self.fill(l + dx, y + dy, w, h, 0, ink);
+                }
+            } else {
+                if !cfg!(any(
+                    feature = "lab",
+                    feature = "simulation",
+                    feature = "scan"
+                )) {
+                    // Inbound arrow landing in the desktop tray.
+                    let y = 62;
+                    self.fill(x + 19, y + 8, 2, 14, 0, ink);
+                    for d in 0..7 {
+                        self.fill(x + 18 - d, y + 20 - d, 2, 2, 0, ink);
+                        self.fill(x + 20 + d, y + 20 - d, 2, 2, 0, ink);
+                    }
+                    self.fill(x + 9, y + 22, 2, 7, 0, ink);
+                    self.fill(x + 29, y + 22, 2, 7, 0, ink);
+                    self.fill(x + 9, y + 27, 22, 2, 0, ink);
+                    continue;
+                }
+                // Phone keypad with the zero key centered in its own row.
+                for row in 0..4 {
+                    for col in 0..3 {
+                        if row < 3 || col == 1 {
+                            self.fill(x + 11 + col * 7, 70 + row * 6, 4, 4, 2, ink);
+                        }
+                    }
+                }
+            }
+        }
+    }
     pub fn line(&self, y: i32) {
         self.fill(20, y, W - 40, 1, 0, self.theme.line)
     }
     pub fn logo(&self, x: i32, y: i32) {
-        self.fill(x, y, 32, 32, 8, 0x00855c);
-        self.fill(x + 6, y + 6, 20, 20, 3, 0xffffff);
-        self.fill(x + 9, y + 9, 14, 14, 1, 0x00855c);
-        self.fill(x + 13, y + 8, 6, 6, 1, 0xffffff);
-        self.fill(x + 15, y + 13, 2, 3, 1, 0xffffff);
-        self.fill(x + 12, y + 19, 8, 4, 1, 0xffffff);
+        let side = self.p(32);
+        unsafe {
+            DrawIconEx(
+                self.dc,
+                self.p(x),
+                self.p(y),
+                brand_icon(2, side),
+                side,
+                side,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
+        }
     }
 }

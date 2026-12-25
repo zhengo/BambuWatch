@@ -1,18 +1,35 @@
 ﻿# Invoked by build.ps1 package after a locked release build.
+param([switch]$Local)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-$exe=Get-Item -LiteralPath 'target\release\bambuwatch.exe'
+$exe=if($Local){Get-Item -LiteralPath 'target\standard\release\bambuwatch.exe'}else{Get-Item -LiteralPath 'target\release\bambuwatch.exe'}
 $version=$exe.VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') {throw 'Missing EXE version'}
 if (-not (Get-Content -LiteralPath packaging\使用说明.txt -Encoding UTF8 -First 1).Contains(" $version ")){throw 'Update the user guide version'}
+$guideLines=Get-Content -LiteralPath packaging\使用说明.txt -Encoding UTF8
+$duplicates=$guideLines | Where-Object { $_.Length -ge 32 } | Group-Object | Where-Object { $_.Count -gt 1 }
+if($duplicates){throw 'Duplicate user guide paragraph'}
+foreach($line in $guideLines){
+    if(([regex]::Matches($line,'「')).Count -ne ([regex]::Matches($line,'」')).Count){throw 'Broken quotation in user guide'}
+}
 $files=[ordered]@{
     'BambuWatch.exe'=$exe.FullName
     '使用说明.txt'='packaging\使用说明.txt'
     'LICENSE.txt'='LICENSE'
     '第三方声明.txt'='packaging\第三方声明.txt'
 }
-$dir=(New-Item -Path releases -ItemType Directory -Force).FullName
-$name="BambuWatch-v$version-win-x64.zip"
+$root=if($Local){'packages'}else{'releases'}
+$dir=(New-Item -Path $root -ItemType Directory -Force).FullName
+$stem="BambuWatch-v$version-win-x64"
+if ($Local){
+    $out=(New-Item -Path (Join-Path $dir $stem) -ItemType Directory -Force).FullName
+    foreach($item in $files.GetEnumerator()){
+        $dest=Join-Path $out $item.Key
+        if((Test-Path -LiteralPath $dest) -and (Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $item.Value).Hash){continue}
+        Copy-Item -LiteralPath $item.Value -Destination $dest -Force
+    }
+}
+$name="$stem.zip"
 $zip=Join-Path $dir $name
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $stream=[IO.File]::Open($zip,[IO.FileMode]::Create)

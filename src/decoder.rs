@@ -112,7 +112,7 @@ impl Output {
             Err(MF_E_INVALIDMEDIATYPE.into())
         }
     }
-    fn read(&self, s: &IMFSample) -> Result<Frame> {
+    fn read(&self, s: &IMFSample, mode: DisplayMode) -> Result<Frame> {
         unsafe {
             let buf = s.GetBufferByIndex(0)?;
             let mut data = ptr::null_mut();
@@ -128,6 +128,7 @@ impl Output {
                     self.visible_height,
                     self.stride,
                     self.height,
+                    mode,
                 ))
             } else {
                 None
@@ -137,10 +138,43 @@ impl Output {
         }
     }
 }
-// Convert only the pixels relevant to a small panel. No full-size RGB frame.
-fn nv12(b: &[u8], w: usize, h: usize, stride: usize, coded_height: usize) -> Frame {
-    let width = w.min(728).min((472 * w / h).max(1));
-    let height = (h * width / w).clamp(1, 472);
+// Keep the decoder in sync when changing layout, only sampling RGB as needed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DisplayMode {
+    Panel,
+    Tile,
+    Compact,
+    Full,
+    Hidden,
+}
+impl DisplayMode {
+    fn interval(self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Panel => 80,
+            Self::Tile => 125,
+            Self::Compact => 180,
+            Self::Full => 66,
+            Self::Hidden => 1500,
+        })
+    }
+}
+fn nv12(
+    b: &[u8],
+    w: usize,
+    h: usize,
+    stride: usize,
+    coded_height: usize,
+    mode: DisplayMode,
+) -> Frame {
+    let (max_w, max_h) = match mode {
+        DisplayMode::Panel => (728, 472),
+        DisplayMode::Tile => (960, 540),
+        DisplayMode::Compact => (512, 288),
+        DisplayMode::Full => (1920, 1080),
+        DisplayMode::Hidden => (320, 180),
+    };
+    let width = w.min(max_w).min((max_h * w / h).max(1));
+    let height = (h * width / w).clamp(1, max_h);
     let mut pixels = Vec::with_capacity(width * height);
     let channel = |x: i32| ((x + 128) >> 8).clamp(0, 255) as u32;
     for row in 0..height {
@@ -199,7 +233,7 @@ impl Decoder {
             })
         }
     }
-    pub fn push(&mut self, unit: &[u8]) -> Result<Option<Frame>> {
+    pub fn push(&mut self, unit: &[u8], mode: DisplayMode) -> Result<Option<Frame>> {
         unsafe {
             let s = sample(unit.len() as u32)?;
             let buf = s.GetBufferByIndex(0)?;
@@ -236,11 +270,9 @@ impl Decoder {
                     Err(e) => return Err(e),
                     Ok(()) => {
                         if let Some(sample) = received
-                            && self
-                                .last
-                                .is_none_or(|t| t.elapsed() >= Duration::from_millis(80))
+                            && self.last.is_none_or(|t| t.elapsed() >= mode.interval())
                         {
-                            frame = Some(self.output.read(&sample)?);
+                            frame = Some(self.output.read(&sample, mode)?);
                             self.last = Some(Instant::now());
                         }
                     }
@@ -255,7 +287,15 @@ mod tests {
     #[test]
     fn grayscale_and_stride() {
         assert_eq!(
-            nv12(&[16, 235, 0, 0, 235, 16, 0, 0, 128, 128, 0, 0], 2, 2, 4, 2).pixels,
+            nv12(
+                &[16, 235, 0, 0, 235, 16, 0, 0, 128, 128, 0, 0],
+                2,
+                2,
+                4,
+                2,
+                DisplayMode::Panel
+            )
+            .pixels,
             [0, 0xffffff, 0xffffff, 0]
         )
     }

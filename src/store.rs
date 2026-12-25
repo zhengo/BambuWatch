@@ -28,7 +28,7 @@ pub fn time() -> SYSTEMTIME {
         t
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Device {
     pub name: String,
     pub sn: String,
@@ -36,30 +36,46 @@ pub struct Device {
     pub model: String,
     pub protected: Vec<u8>,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Config {
     pub devices: Vec<Device>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub team_id: String,
     pub sound: bool,
     pub completion: bool,
     pub repeat: bool,
     pub popup: bool,
+    pub sort_by_name: bool,
 }
 impl Default for Config {
     fn default() -> Self {
         Self {
             devices: vec![],
+            team_id: String::new(),
             sound: true,
             completion: true,
             repeat: true,
             popup: true,
+            sort_by_name: false,
         }
     }
 }
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default()).join("BambuWatch")
 }
+#[cfg_attr(
+    any(feature = "simulation", feature = "lab", feature = "scan"),
+    allow(dead_code)
+)]
 pub fn load() -> io::Result<Config> {
+    if cfg!(any(
+        feature = "simulation",
+        feature = "lab",
+        feature = "scan"
+    )) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let data = match fs::read(dir().join("settings.json")) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Config::default()),
@@ -76,6 +92,19 @@ pub fn load() -> io::Result<Config> {
     Ok(cfg)
 }
 pub fn save(cfg: &Config) -> io::Result<()> {
+    save_checked(cfg, || Ok(()))
+}
+pub(crate) fn save_checked(
+    cfg: &Config,
+    before_replace: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    if cfg!(any(
+        feature = "simulation",
+        feature = "lab",
+        feature = "scan"
+    )) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     fs::create_dir_all(dir())?;
     let path = dir().join("settings.json");
     let tmp = dir().join("settings.tmp");
@@ -83,6 +112,10 @@ pub fn save(cfg: &Config) -> io::Result<()> {
     f.write_all(&serde_json::to_vec_pretty(cfg)?)?;
     f.sync_all()?;
     drop(f);
+    if let Err(err) = before_replace() {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
     let widepath = |p: PathBuf| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     if unsafe {
         MoveFileExW(
@@ -156,6 +189,13 @@ pub fn startup() -> bool {
     }
 }
 pub fn set_startup(enable: bool) -> io::Result<()> {
+    if cfg!(any(
+        feature = "simulation",
+        feature = "lab",
+        feature = "scan"
+    )) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     unsafe {
         let code = if enable {
             let path = wide(&format!("\"{}\" --startup", env::current_exe()?.display()));
@@ -178,6 +218,13 @@ pub fn set_startup(enable: bool) -> io::Result<()> {
     }
 }
 pub fn log(message: &str) -> io::Result<()> {
+    if cfg!(any(
+        feature = "simulation",
+        feature = "lab",
+        feature = "scan"
+    )) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     fs::create_dir_all(dir())?;
     let p = dir().join("events.log");
     if fs::metadata(&p).is_ok_and(|m| m.len() >= 2_400_000) {
@@ -197,6 +244,13 @@ pub fn log(message: &str) -> io::Result<()> {
     )
 }
 pub fn history() -> Vec<String> {
+    if cfg!(any(
+        feature = "simulation",
+        feature = "lab",
+        feature = "scan"
+    )) {
+        return vec![];
+    }
     ["events.log", "events.old.log"]
         .into_iter()
         .filter_map(|name| fs::read_to_string(dir().join(name)).ok())

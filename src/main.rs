@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod camera;
 mod decoder;
+mod diagnostics;
+use diagnostics::{Code as Diag, record as record_diag};
 mod discovery;
 mod drill;
 mod mqtt;
@@ -11,6 +13,9 @@ mod status;
 mod store;
 mod telemetry;
 mod tls;
+#[cfg(feature = "pairing")]
+mod transfer;
+mod wall;
 mod win;
 use discovery::Found;
 use paint::*;
@@ -42,11 +47,17 @@ const STEP: usize = 3;
 enum Page {
     Home,
     Devices,
+    #[cfg(feature = "pairing")]
+    FromPhone,
+    #[cfg(feature = "pairing")]
+    ToPhone,
     Edit(usize),
     Options,
+    Diagnostics,
     History,
     Detail(usize),
     Camera(usize),
+    Wall,
     Metrics(usize),
     Health(usize),
     Fields(usize),
@@ -55,6 +66,8 @@ enum Page {
 }
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Action {
+    #[cfg(feature = "pairing")]
+    Pair(transfer::PairAction),
     Go(Page),
     Scan,
     Hide,
@@ -62,6 +75,13 @@ enum Action {
     Save,
     Remove,
     Test,
+    CopyDiagnostics,
+    ClearDiagnostics,
+    AllCameras,
+    FocusFeed(usize),
+    RetryFeed(usize),
+    StepFeed(isize),
+    SortByName(bool),
     Switch(usize),
     Move(i32),
     Mute,
@@ -73,6 +93,8 @@ enum Action {
 use Action::*;
 use Page::*;
 enum Event {
+    #[cfg(any(feature = "simulation", feature = "lab"))]
+    Transfer(u64, transfer::Progress),
     Seen(Found),
     Done(usize),
     Address(u64, Found),
@@ -117,8 +139,16 @@ struct App {
     theme: Theme,
     page: Page,
     video: Option<camera::Session>,
+    wall: Option<wall::Grid>,
+    diagnostics_origin: Page,
+    camera_origin: Page,
+    camera_offset: usize,
+    #[cfg(feature = "pairing")]
+    transfer: transfer::Panel,
     offset: usize,
     history: Vec<String>,
+    report: Vec<diagnostics::Row>,
+    memory_only: bool,
     hover: Option<Action>,
     hits: Vec<(RECT, Action)>,
     edits: Vec<HWND>,
@@ -159,8 +189,16 @@ impl App {
             theme,
             page: Home,
             video: None,
+            wall: None,
+            diagnostics_origin: Options,
+            camera_origin: Home,
+            camera_offset: 0,
+            #[cfg(feature = "pairing")]
+            transfer: Default::default(),
             offset: 0,
             history: vec![],
+            report: vec![],
+            memory_only: false,
             hover: None,
             hits: vec![],
             edits: vec![],
@@ -168,7 +206,12 @@ impl App {
             edit_brush: unsafe { CreateSolidBrush(bgr(theme.dim)) },
             error: String::new(),
             muted: 0,
-            startup: store::startup(),
+            startup: !cfg!(any(
+                test,
+                feature = "simulation",
+                feature = "lab",
+                feature = "scan"
+            )) && store::startup(),
             tray_text: String::new(),
             tray_rank: 0,
             tray_ready: false,
@@ -181,6 +224,13 @@ impl App {
         }
     }
     fn start(&mut self, i: usize) {
+        if cfg!(any(
+            feature = "simulation",
+            feature = "lab",
+            feature = "scan"
+        )) {
+            return;
+        }
         self.seq += 1;
         let id = self.seq;
         let tx = self.tx.clone();
@@ -199,6 +249,13 @@ impl App {
         }
     }
     fn scan(&mut self) {
+        if cfg!(any(
+            feature = "simulation",
+            feature = "lab",
+            feature = "scan"
+        )) {
+            return;
+        }
         if self.scanning {
             return;
         }
@@ -218,6 +275,8 @@ impl App {
         let mut changed = false;
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                #[cfg(any(feature = "simulation", feature = "lab"))]
+                Event::Transfer(id, event) => self.pair_event(id, event),
                 Event::Seen(d) => {
                     if let Some(i) = self.cfg.devices.iter().position(|v| v.sn == d.sn) {
                         if self.cfg.devices[i].ip != d.ip && !self.slots[i].monitor.online() {
@@ -246,6 +305,11 @@ impl App {
                     }
                 }
                 Event::Done(count) => {
+                    record_diag(if count == 0 {
+                        Diag::DiscoveryEmpty
+                    } else {
+                        Diag::DiscoveryOk
+                    });
                     self.scan_count = count;
                     self.scanning = false;
                     changed = true
@@ -257,6 +321,9 @@ impl App {
                     let m = &mut self.slots[i].monitor;
                     match msg {
                         Ok(r) => {
+                            if !m.online() {
+                                record_diag(Diag::Connected);
+                            }
                             changed |= !m.online() || m.value != r;
                             let events = m.ingest(r, now());
                             for n in events {
@@ -265,6 +332,17 @@ impl App {
                         }
                         Err(s) => {
                             let was = m.online();
+                            if was || m.reason != s {
+                                record_diag(if s.contains("访问码") || s.contains("授权") {
+                                    Diag::Permission
+                                } else if s.contains("证书") {
+                                    Diag::Certificate
+                                } else if s.contains("超时") || s.contains("未收到") {
+                                    Diag::NoReport
+                                } else {
+                                    Diag::Disconnected
+                                });
+                            }
                             changed |= was || m.reason != s;
                             m.disconnect(s, now());
                             if was {
@@ -342,6 +420,7 @@ impl App {
         for i in 0..self.slots.len() {
             let m = &mut self.slots[i].monitor;
             if m.online() && m.value.active() && m.last.is_some_and(|last| t >= last + 30) {
+                record_diag(Diag::NoReport);
                 m.disconnect("状态长时间未更新，正在等待重连".into(), m.last.unwrap_or(t));
             }
             if let Some(n) = m.tick(t, self.cfg.repeat) {
@@ -358,17 +437,80 @@ impl App {
             self.scan()
         }
     }
-    fn ids(&self) -> Vec<usize> {
+    // Only sort display indices. Slots, selected camera, credentials and export ordinals
+    // must always refer to the same printer, even during a status change.
+    fn sorted_printers(&self) -> Vec<usize> {
         let mut ids: Vec<_> = (0..self.slots.len()).collect();
-        if self.page == Home {
-            ids.sort_by_key(|&i| std::cmp::Reverse(self.slots[i].monitor.rank()))
+        if ids.len() < 2 {
+            return ids;
         }
+        let names: Vec<_> = ids
+            .iter()
+            .map(|&i| wide(&self.cfg.devices[i].name))
+            .collect();
+        ids.sort_by(|&i, &j| {
+            let priority = if self.cfg.sort_by_name {
+                std::cmp::Ordering::Equal
+            } else {
+                self.slots[j]
+                    .monitor
+                    .rank()
+                    .cmp(&self.slots[i].monitor.rank())
+            };
+            priority.then_with(|| {
+                unsafe { StrCmpLogicalW(names[i].as_ptr(), names[j].as_ptr()) }.cmp(&0)
+            })
+        });
+        ids
+    }
+    fn ids(&self) -> Vec<usize> {
+        let mut ids = if self.page == Home {
+            self.sorted_printers()
+        } else {
+            (0..self.slots.len()).collect()
+        };
         ids.extend((0..self.near.len()).map(|i| i + NEAR));
         ids
     }
     fn go(&mut self, p: Page) {
+        #[cfg(feature = "pairing")]
+        if matches!(self.page, FromPhone | ToPhone) {
+            self.end_pair();
+        }
+
+        if p == Diagnostics && self.page != Diagnostics {
+            self.diagnostics_origin = match self.page {
+                History => History,
+                #[cfg(feature = "pairing")]
+                ToPhone | FromPhone => Devices,
+                _ => Options,
+            };
+        }
+        // Reconnecting must keep the original entry point.
+        if let Camera(i) = p
+            && self.page != p
+        {
+            self.camera_origin = if self.page == Detail(i) {
+                Detail(i)
+            } else {
+                Home
+            };
+            self.camera_offset = if self.page == Home { self.offset } else { 0 };
+        }
+        let leaving_wall = self.page == Wall && p != Wall;
+        let restoring_home = p == Home
+            && (leaving_wall || matches!(self.page, Camera(_)) && self.camera_origin == Home);
+        if leaving_wall {
+            self.close_grid();
+        }
         self.video.take();
-        if let Camera(i) = p {
+        if let Camera(i) = p
+            && !cfg!(any(
+                feature = "simulation",
+                feature = "lab",
+                feature = "scan"
+            ))
+        {
             self.video = Some(camera::Session::start(
                 self.cfg.devices[i].clone(),
                 self.hwnd,
@@ -382,18 +524,32 @@ impl App {
         }
         self.clear_edits();
         self.page = p;
-        self.offset = 0;
+        self.offset = if restoring_home {
+            self.camera_offset
+                .min(self.ids().len().saturating_sub(1) / STEP * STEP)
+        } else {
+            0
+        };
         self.hover = None;
         self.error.clear();
         self.asking = false;
         self.hits.clear();
+        if p == Diagnostics {
+            (self.report, self.memory_only) = diagnostics::snapshot()
+        } else if !self.report.is_empty() {
+            self.report = Vec::new();
+        }
         if p == History {
             self.history = store::history()
         } else if !matches!(p, Record(_)) {
             self.history.clear()
         }
-        if expand {
+        if expand || (leaving_wall && self.visible()) {
             self.show(true)
+        }
+        #[cfg(feature = "pairing")]
+        if matches!(p, FromPhone | ToPhone) {
+            self.open_pair();
         }
         if let Edit(i) = p {
             self.create_edits(i)
@@ -509,12 +665,35 @@ impl App {
         self.refresh()
     }
     fn act(&mut self, a: Action) {
+        #[cfg(any(feature = "simulation", feature = "lab", feature = "scan"))]
+        if !matches!(
+            a,
+            Go(FromPhone | ToPhone | Devices) | Pair(_) | Hide | Exit | Back | Move(_)
+        ) {
+            return;
+        }
+        #[cfg(any(feature = "simulation", feature = "lab", feature = "scan"))]
+        if a == Back && self.page == Devices {
+            self.act(Exit);
+            return;
+        }
         match a {
+            #[cfg(feature = "pairing")]
+            Pair(cmd) => self.pair_action(cmd),
+            AllCameras => self.open_grid(),
+            FocusFeed(i) => self.focus_grid(Some(i)),
+            RetryFeed(i) => self.retry_feed(i),
+            StepFeed(delta) => self.grid_step(delta),
+            Back if self.page == Wall => self.grid_back(),
             Go(p) => self.go(p),
             Back => self.go(match self.page {
+                #[cfg(feature = "pairing")]
+                FromPhone | ToPhone => Devices,
                 Edit(_) => Devices,
-                Camera(i) | Metrics(i) | Fields(i) | Health(i) => Detail(i),
+                Camera(_) => self.camera_origin,
+                Metrics(i) | Fields(i) | Health(i) => Detail(i),
                 Record(_) => History,
+                Diagnostics => self.diagnostics_origin,
                 _ => Home,
             }),
             Scan => {
@@ -552,10 +731,64 @@ impl App {
                     self.scan();
                 }
             }
+            CopyDiagnostics if self.page == Diagnostics => {
+                self.asking = false;
+                self.error = if diagnostics::copy(self.hwnd, &self.report) {
+                    "已复制诊断记录，请检查后再分享"
+                } else {
+                    "剪贴板不可用，请重试"
+                }
+                .into();
+                self.refresh()
+            }
+            ClearDiagnostics if self.page == Diagnostics => {
+                if self.asking {
+                    self.asking = false;
+                    if diagnostics::clear() {
+                        self.report.clear();
+                        self.offset = 0;
+                        self.memory_only = false;
+                        self.hits.clear();
+                        self.error = "已清空本机诊断，打印事件仍保留".into()
+                    } else {
+                        self.error = "清空失败，请检查本机写入权限".into()
+                    }
+                } else {
+                    self.asking = true;
+                    self.error.clear();
+                }
+                self.refresh()
+            }
+            CopyDiagnostics | ClearDiagnostics => {}
+            SortByName(by_name) => {
+                if self.page != Home || by_name == self.cfg.sort_by_name {
+                    return;
+                }
+                let mut cfg = self.cfg.clone();
+                cfg.sort_by_name = by_name;
+                if store::save_checked(&cfg, || {
+                    if store::load()? != self.cfg {
+                        return Err(std::io::Error::other("settings changed"));
+                    }
+                    Ok(())
+                })
+                .is_ok()
+                {
+                    self.cfg = cfg;
+                    self.offset = 0;
+                    self.error.clear();
+                    self.hits.clear();
+                    self.tray(false);
+                } else {
+                    self.error = "未能保存排序，已保留原顺序".into();
+                }
+                self.refresh()
+            }
             Switch(i) => self.toggle(i),
             Move(n) => {
                 let (len, step) = match self.page {
                     History => (self.history.len(), 8),
+                    Diagnostics => (self.report.len(), diagnostics::PER_PAGE),
                     Metrics(i) => (self.metrics(i).len(), 9),
                     Fields(i) => (self.slots[i].monitor.value.live.other.len(), 9),
                     Health(i) => (self.health_pages(i).len(), 1),

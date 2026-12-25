@@ -21,4 +21,18 @@ if (-not (Test-Path '.tools\sdk\c\um\x64\kernel32.lib')) {
     tar.exe -xf .tools\sdk.zip -C .tools\sdk c/um/x64 c/ucrt/x64
     if ($LASTEXITCODE -ne 0) {throw 'SDK extraction failed'}
 }
+if (-not (Test-Path '.tools\headers\c\Include\10.0.26100.0\ucrt\stdio.h')) {
+    $pkg='microsoft.windows.sdk.cpp'
+    $ver='10.0.26100.9457'
+    if (!(Test-Path '.tools\headers.zip')) {
+        curl.exe -fsSL --retry 2 -o .tools\headers.zip "https://api.nuget.org/v3-flatcontainer/$pkg/$ver/$pkg.$ver.nupkg"
+        if ($LASTEXITCODE) { throw 'SDK download failed' }
+    }
+    if ((Get-FileHash .tools\headers.zip -Algorithm SHA256).Hash -ne '1C8B332ABBA402808880DDBA4D70E663F834DED44CF4771A2C191E9485E7CDCD') {
+        throw 'Windows SDK header SHA-256 mismatch'
+    }
+    New-Item -ItemType Directory .tools\headers -Force | Out-Null
+    tar.exe -xf .tools\headers.zip -C .tools\headers c/Include
+    if ($LASTEXITCODE) { throw 'Windows SDK header extraction failed' }
+}
 & .\build.ps1 fetch

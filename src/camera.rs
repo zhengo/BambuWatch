@@ -1,7 +1,8 @@
-//! One user-requested live session. There is no timer, socket or decoder in idle mode.
+//! One session per requested camera. There is no timer, socket or decoder in idle mode.
 use crate::{
-    Device,
-    decoder::{Decoder, Frame},
+    Device, Diag,
+    decoder::{Decoder, DisplayMode, Frame},
+    record_diag,
     rtsp::{Client, Result},
 };
 use std::{
@@ -13,7 +14,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::InvalidateRect};
+use windows_sys::Win32::{
+    Foundation::{HWND, RECT},
+    Graphics::Gdi::InvalidateRect,
+};
 
 const CONNECT: &str = "无法连接相机，请确认打印机在线并已开启局域网实况";
 const INVALID: &str = "收到异常视频数据，请重试";
@@ -28,6 +32,7 @@ struct Shared {
     stop: AtomicBool,
     socket: Mutex<Option<TcpStream>>,
     view: Mutex<View>,
+    target: Mutex<(DisplayMode, Option<RECT>)>,
     hwnd: usize,
 }
 pub struct Session(Arc<Shared>);
@@ -37,6 +42,7 @@ impl Drop for Session {
         if let Some(sock) = self.0.socket.lock().unwrap().take() {
             let _ = sock.shutdown(Shutdown::Both);
         }
+        record_diag(Diag::VideoStop);
     }
 }
 impl Session {
@@ -49,14 +55,17 @@ impl Session {
         };
         Self(Arc::new(Shared {
             stop: AtomicBool::new(false),
+            target: Mutex::new((DisplayMode::Panel, None)),
             socket: Mutex::new(None),
             view: Mutex::new(View::Live(Arc::new(frame))),
             hwnd: 0,
         }))
     }
     pub fn start(d: Device, hwnd: HWND) -> Self {
+        record_diag(Diag::VideoStart);
         let state = Arc::new(Shared {
             stop: AtomicBool::new(false),
+            target: Mutex::new((DisplayMode::Panel, None)),
             socket: Mutex::new(None),
             view: Mutex::new(View::Connecting),
             hwnd: hwnd as usize,
@@ -77,6 +86,9 @@ impl Session {
         }
         Self(state)
     }
+    pub fn target(&self, mode: DisplayMode, region: Option<RECT>) {
+        *self.0.target.lock().unwrap() = (mode, region)
+    }
     pub fn view(&self) -> View {
         match &*self.0.view.lock().unwrap() {
             View::Live(frame) => View::Live(frame.clone()),
@@ -93,10 +105,23 @@ impl Shared {
         if self.stopped() {
             return;
         }
+        if let View::Error(msg) = &view {
+            record_diag(match *msg {
+                DECODE => Diag::VideoDecode,
+                NO_FRAME => Diag::VideoEmpty,
+                s if s.contains("拒绝访问") => Diag::VideoAuth,
+                _ => Diag::VideoError,
+            });
+        }
         *self.view.lock().unwrap() = view;
-        if self.hwnd != 0 {
+        let (mode, region) = *self.target.lock().unwrap();
+        if mode != DisplayMode::Hidden && self.hwnd != 0 && !self.stopped() {
             unsafe {
-                InvalidateRect(self.hwnd as HWND, std::ptr::null(), 0);
+                InvalidateRect(
+                    self.hwnd as HWND,
+                    region.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
+                    0,
+                );
             }
         }
     }
@@ -137,11 +162,15 @@ impl Shared {
                 break;
             }
             if assembler.packet(&data, &client.headers)? {
-                if let Some(frame) = decoder.push(&assembler.unit).map_err(|_e| {
+                let mode = self.target.lock().unwrap().0;
+                if let Some(frame) = decoder.push(&assembler.unit, mode).map_err(|_e| {
                     #[cfg(test)]
                     eprintln!("decoder HRESULT {:?}", _e.code());
                     DECODE
                 })? {
+                    if !started {
+                        record_diag(Diag::VideoReady);
+                    }
                     self.publish(View::Live(Arc::new(frame)));
                     last = Instant::now();
                     started = true;

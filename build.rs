@@ -17,48 +17,25 @@ fn entry(res: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
         res.push(0)
     }
 }
-fn icon(size: u32, color: u32, severity: usize) -> Vec<u8> {
-    let mut v = vec![];
-    for x in [40, size, size * 2, 0x200001, 0, 0, 0, 0, 0, 0] {
-        dword(&mut v, x)
+// Store PNG frames verbatim. The ICO directory uses offsets, RT_GROUP_ICON uses IDs.
+fn add_icon(res: &mut Vec<u8>, group_id: u16, name: &str, next: &mut u16) {
+    let path = format!("artwork/{name}.ico");
+    println!("cargo:rerun-if-changed={path}");
+    let ico = fs::read(&path).unwrap();
+    assert_eq!(&ico[..4], &[0, 0, 1, 0]);
+    let count = u16::from_le_bytes(ico[4..6].try_into().unwrap()) as usize;
+    let mut group = ico[..6].to_vec();
+    for item in ico[6..6 + count * 16].chunks_exact(16) {
+        let len = u32::from_le_bytes(item[8..12].try_into().unwrap()) as usize;
+        let pos = u32::from_le_bytes(item[12..].try_into().unwrap()) as usize;
+        let data = &ico[pos..pos + len];
+        assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+        entry(res, 3, *next, data);
+        group.extend(&item[..12]);
+        word(&mut group, *next);
+        *next += 1;
     }
-    for y in (0..size).rev() {
-        for x in 0..size {
-            let (mut a, mut w) = (0u32, 0u32);
-            for sy in 0..4 {
-                for sx in 0..4 {
-                    let xx = (x * 4 + sx) as f32 * 8. / size as f32;
-                    let yy = (y * 4 + sy) as f32 * 8. / size as f32;
-                    let dx = ((xx - 16.).abs() - 8.).max(0.);
-                    let dy = ((yy - 16.).abs() - 8.).max(0.);
-                    if dx * dx + dy * dy > 54. {
-                        continue;
-                    }
-                    a += 1;
-                    let between = |v: f32, l: f32, r: f32| v >= l && v <= r;
-                    let printer = between(xx, 6., 26.)
-                        && between(yy, 6., 26.)
-                        && (!between(xx, 9., 23.)
-                            || !between(yy, 9., 23.)
-                            || (between(xx, 13., 19.) && yy < 14.)
-                            || ((xx - 16.).abs() + yy < 18. && yy < 17.)
-                            || (between(xx, 12., 20.) && yy > 19.));
-                    let warn =
-                        between(xx, 14., 18.) && (between(yy, 6., 18.) || between(yy, 21., 25.));
-                    if if severity >= 3 { warn } else { printer } {
-                        w += 1
-                    }
-                }
-            }
-            let channel = |shift: u32| (((color >> shift) & 255) * (a - w) + 255 * w) / 16;
-            dword(
-                &mut v,
-                (a * 255 / 16) << 24 | channel(16) << 16 | channel(8) << 8 | channel(0),
-            )
-        }
-    }
-    v.resize(v.len() + (size * size.div_ceil(32) * 4) as usize, 0);
-    v
+    entry(res, 14, group_id, &group);
 }
 // Windows Explorer displays the same version used for Cargo and release archives.
 fn utf16(s: &str) -> Vec<u8> {
@@ -100,7 +77,20 @@ fn version_info() -> Vec<u8> {
         dword(&mut fixed, v)
     }
     let fields: Vec<_> = [
-        ("FileDescription", "竹哨 · 多台拓竹打印机局域网监控"),
+        (
+            "FileDescription",
+            if env::var_os("CARGO_FEATURE_SCAN_LAN").is_some() {
+                "竹哨 · 扫码测试版（虚构设备）"
+            } else if env::var_os("CARGO_FEATURE_SCAN").is_some() {
+                "竹哨 · 扫码离线演示"
+            } else if env::var_os("CARGO_FEATURE_LAB").is_some() {
+                "竹哨 · 虚构设备内网联调"
+            } else if env::var_os("CARGO_FEATURE_SIMULATION").is_some() {
+                "竹哨 · 虚构设备离线演示"
+            } else {
+                "竹哨 · 多台拓竹打印机局域网监控"
+            },
+        ),
         ("FileVersion", version),
         ("ProductVersion", version),
         ("ProductName", "竹哨 BambuWatch"),
@@ -125,30 +115,29 @@ fn version_info() -> Vec<u8> {
     block("VS_VERSION_INFO", false, &fixed, &[strings, vars])
 }
 fn main() {
-    println!("cargo:rustc-link-lib=delayimp");
-    println!("cargo:rustc-link-arg=/DELAYLOAD:mfplat.dll");
+    if ![
+        "CARGO_FEATURE_SCAN",
+        "CARGO_FEATURE_SIMULATION",
+        "CARGO_FEATURE_LAB",
+    ]
+    .iter()
+    .any(|v| env::var_os(v).is_some())
+    {
+        println!("cargo:rustc-link-lib=delayimp");
+        println!("cargo:rustc-link-arg=/DELAYLOAD:mfplat.dll");
+    }
     let mut res = vec![];
     entry(&mut res, 0, 0, &[]);
     entry(&mut res, 16, 1, &version_info());
-    for (i, color) in [0x79848f, 0x307eda, 0x049c6a, 0xd68608, 0xd54442]
-        .into_iter()
-        .enumerate()
-    {
-        let mut group = vec![];
-        for x in [0, 1, 5] {
-            word(&mut group, x)
-        }
-        for (j, n) in [16, 24, 32, 48, 64].into_iter().enumerate() {
-            let data = icon(n, color, i);
-            let id = (i * 5 + j + 1) as u16;
-            entry(&mut res, 3, id, &data);
-            group.extend([n as u8, n as u8, 0, 0]);
-            word(&mut group, 1);
-            word(&mut group, 32);
-            dword(&mut group, data.len() as u32);
-            word(&mut group, id)
-        }
-        entry(&mut res, 14, if i == 2 { 1 } else { 10 + i as u16 }, &group);
+    let mut next = 1;
+    for (id, name) in [
+        (1, "BambuWatch"),
+        (10, "Offline"),
+        (11, "Idle"),
+        (13, "Warning"),
+        (14, "Error"),
+    ] {
+        add_icon(&mut res, id, name, &mut next);
     }
     let f = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("tray.res");
     fs::write(&f, res).unwrap();
