@@ -1,0 +1,157 @@
+<!DOCTYPE html><meta charset="utf-8"><style>html,body{margin:0;background:transparent}#artwork{position:absolute;inset:0}#artwork>svg{width:100%;height:100%;display:block}.run{--bar:#00b874}.paused{--bar:#f6a017}.stale{--bar:#98a5ae}</style><body><svg style="position:absolute;width:0;height:0"><defs id="art"></defs></svg><div id="artwork"></div><script>
+function gradient(name,colors,vertical=false) {
+ return `<linearGradient id="${name}" ${vertical?'x1="0" x2="0" y1="0" y2="1"':''}>${colors.map((c,i)=>`<stop offset="${i/(colors.length-1)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+}
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+document.getElementById('art').innerHTML=`
+${gradient('metal',['#475053','#aeb5b7','#768187','#40474a','#757c7f'])}
+${gradient('case',['#656d70','#43494c','#252c31','#40474c'],true)}
+${gradient('side',['#363e43','#151a1d','#21292d'])}
+${gradient('door',['#333c40','#0d1216','#22292d','#0a0d10'],true)}
+${gradient('glass',['#70858c','#253037','#101517','#343c40'],true)}
+${gradient('bed',['#dfce9f','#998252','#514530'],true)}
+${gradient('head',['#dce2e4','#808d94','#c3c8cb','#545c65'],true)}
+${gradient('rail',['#090c10','#788084','#e7ecee','#697175','#1b2227'],true)}
+<radialGradient id="shadow"><stop stop-color="#17232d" stop-opacity=".45"/><stop offset="1" stop-color="#17232d" stop-opacity="0"/></radialGradient>
+<symbol id="h2d" viewBox="0 0 170 182">
+ <ellipse cx="85" cy="167" rx="85" ry="13" fill="url(#shadow)"/>
+ <path d="M22 155v10l12 1.6v-9m72 5v10l11 1 6-3v-10m17-13v9l7-2v-9" fill="#13171a"/>
+ <path d="M15 48 51 35l103 7-32 16z" fill="#62696b"/>
+ <path d="M122 55 154 42v108l-32 18z" fill="url(#side)"/>
+ <path d="M126 59 151 48v99l-25 14z" fill="#343b3f"/>
+ <path d="M129 61 149 52v91l-20 12z" fill="url(#side)"/>
+ <path d="M131 63 147 56v84l-16 10z" fill="#171d20"/>
+ <path d="m131 64 15-7v21l-15 30z" fill="#8ca3b6" opacity=".13"/>
+ <path d="m147 54 2-1v89l-2 1z" fill="#6a7478"/>
+ <path d="M15 48 123 55v113L15 159z" fill="url(#case)"/>
+ <g transform="matrix(1 .076 0 1 15 48)">
+  <rect x="1" y="1" width="105" height="109" rx="3" fill="#191e22"/>
+  <rect x="4" y="4" width="99" height="102" rx="2" fill="url(#case)"/>
+  <rect x="8" y="15" width="91" height="87" rx="2" fill="#090e10"/>
+  <path d="M12 19h83v79H12z" fill="url(#door)"/>
+  <path d="M19 24h70v64H19z" fill="#20292b"/>
+  <path d="M20 24h66v53H20z" fill="url(#glass)"/>
+  <path d="M23 24v59m61-59v59" stroke="#999fa0" stroke-width="2"/>
+  <path d="M27 25v57m53-57v57" stroke="#070c0f" stroke-width="2"/>
+  <rect x="17" y="32" width="74" height="3" fill="url(#rail)"/>
+  <rect x="17" y="39" width="74" height="3" fill="url(#rail)"/>
+  <path d="M18 83 29 70h51l9 13z" fill="url(#bed)"/>
+  <path d="M18 83h71v3H18z" fill="#6d7170"/>
+  <path d="M22 87h62v5H22z" fill="#0a0f12"/>
+  <path d="M40 78v-9l4-7v-5h18v5l5 7v9z" fill="var(--bar)"/>
+  <path d="M40 78v-9l4-7v-5h6v6l-3 6v9z" fill="#fff" opacity=".29"/>
+  <path d="M58 57h4v5l5 7v9h-7z" fill="#021313" opacity=".3"/>
+  <path d="M42 29h24v19l-5 4H46l-4-5z" fill="url(#head)"/>
+  <rect x="44" y="32" width="20" height="13" rx="2" fill="#22282d"/>
+  <circle cx="54" cy="38.5" r="5" fill="#0e1517" stroke="#657073"/>
+  <path d="M49 51h10l-4 5h-3z" fill="#cfa868"/>
+  <rect x="14" y="19" width="78" height="2" fill="#f7ffff"/>
+  <path d="M10 16h41L16 100h-6zM57 16h8l-35 84h-8z" fill="#e4faff" opacity=".08"/>
+  <path d="M7 14v89h92" stroke="#798388" stroke-width=".7" fill="none"/>
+  <rect x="1" y="1" width="4" height="108" rx="1" fill="url(#metal)"/>
+  <rect x="101" y="2" width="5" height="106" rx="1" fill="url(#metal)"/>
+  <rect x="92" y="51" width="5" height="27" rx="1" fill="#090e10"/>
+  <rect x="92" y="51" width="1" height="27" fill="#929ea3"/>
+  <path d="M6 11h95M8 105h91" stroke="#101619"/>
+  <circle cx="12" cy="6" r="4.5" fill="#f1b747"/><circle cx="12" cy="5.6" r="3.2" fill="#ea3f34"/>
+  <text x="22" y="8.5" font-size="6" fill="#e4e9ec" font-weight="700" font-family="Arial">H2D PRO</text>
+  <rect x="73" y="-2" width="32" height="20" rx="2" fill="#090d10" stroke="#727b82" stroke-width="1"/>
+  <path d="M77 2h23v12H77z" fill="#1d2b33"/>
+  <rect x="79" y="4" width="7" height="7" rx=".8" fill="var(--bar)"/>
+  <path d="M89 5h9m-9 3h6m-6 3h8" stroke="#c0cdd2" stroke-width="1"/>
+ </g>
+ <path d="M24 46V25Q24 14 35 11l19-6 84 6q9 2 9 10v20l-29 11z" fill="#22292c"/>
+ <path d="m25 24 7-10L55 6l82 6 7 8-28 13z" fill="#464f54"/>
+ <path d="M118 34 147 21v19l-29 11z" fill="url(#side)"/>
+ <g transform="matrix(1 .063 0 1 0 -2)">
+  <path d="M26 41V23q2-9 9-10h69q11 0 13 10v18z" fill="url(#glass)"/>
+  ${['#d6dfe1','var(--bar)','#828b93','#e4ac62'].map((color,i)=>`<g transform="translate(${32+i*20} 0)"><rect x="-2" y="14" width="20" height="25" rx="6" fill="#161c20"/><rect y="16" width="15" height="22" rx="3" fill="${color}" opacity=".86"/><rect y="17" width="15" height="6" rx="2" fill="#fff" opacity=".25"/><rect y="31" width="15" height="7" fill="#17252d" opacity=".58"/></g>`).join('')}
+  <rect x="25" y="34" width="92" height="11" rx="2" fill="url(#case)"/>
+  <path d="M26 23q0-11 12-11h66q10 0 13 11" stroke="#a0aaae" stroke-width="2" fill="none"/>
+  <path d="M26 28h91v6H26z" fill="#b4cbd5" opacity=".13"/>
+  <path d="M27 43h90" stroke="#12171b" stroke-width="2"/>
+  <rect x="108" y="37" width="5" height="2" rx="1" fill="var(--bar)"/>
+ </g>
+</symbol>`;
+function camera(machine) {
+ const moving=machine.state==='run';
+ const height=moving?133:52, bottom=314, top=bottom-height;
+ const tones=moving?['#0c705e','#16c797','#8bf7c6','#39dda5','#149479','#075c54']:['#9f4209','#e68829','#ffdb7f','#faaa41','#cc6119','#803406'];
+ const flutes=repeat(40,i=>{
+   const a=Math.PI*i/40, b=Math.PI*(i+1)/40;
+   function side(t,up){
+     const x=250-Math.cos(t)*88, y=bottom+Math.sin(t)*19, dx=Math.sin(t)*42;
+     const p=[x,y,x-dx*.11,y-height*.24,x+dx,y-height*.66,x+dx*.44,y-height];
+     return up?`M${p[0]} ${p[1]} C${p.slice(2).join(' ')}`:`L${p[6]} ${p[7]} C${p[4]} ${p[5]} ${p[2]} ${p[3]} ${p[0]} ${p[1]}`;
+   }
+   return `<path d="${side(a,true)} ${side(b,false)}Z" fill="${i%2?'#02271f':'#ffffff'}" opacity="${i%2?.21:.10}"/>`;
+ });
+ return `<svg viewBox="0 0 500 379" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${machine.id} 号机的模拟打印舱">
+ <defs>
+ ${gradient('back',['#151c21','#414950','#24292f','#090e12'],true)}
+ ${gradient('plate',['#7f704f','#b9a577','#d9c18d','#8b774f'],true)}
+ ${gradient('obj',tones)}
+ ${gradient('tool',['#303c43','#8c969c','#c5cace','#9ea8af','#3b4852'])}
+ <pattern id="tiny" width="25" height="22" patternUnits="userSpaceOnUse" patternTransform="skewX(-10)"><path d="M0 22V0H25" stroke="#fffcdf" opacity=".33" stroke-width=".8" fill="none"/></pattern>
+ <pattern id="grille" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2" fill="#090e12"/></pattern>
+ <pattern id="texture" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 1.5h3" stroke="#fff" opacity=".13" stroke-width=".6"/></pattern>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="3" stitchTiles="stitch"/></filter>
+ </defs>
+ <rect width="500" height="379" fill="url(#back)"/>
+ <path d="M0 0h85v243L0 371zM500 0h-85v243l85 128z" fill="#171e24"/>
+ <path d="M104 96h294v140H104z" fill="#343c43" stroke="#111619" stroke-width="4"/>
+ <rect x="115" y="123" width="266" height="81" rx="8" fill="url(#grille)"/>
+ ${[28,69,421,461].map(x=>`<rect x="${x}" width="14" height="335" fill="url(#metal)"/><rect x="${x+14}" width="6" height="330" fill="#0a0d0e"/>`).join('')}
+ <rect width="500" height="26" fill="#090d10"/>
+ <rect y="22" width="500" height="6" fill="#f5fafb"/>
+ <path d="M70 232h360l86 147H-18z" fill="url(#plate)" stroke="#15191c" stroke-width="8"/>
+ <path d="M77 242h345l73 132H5z" fill="url(#tiny)" stroke="#e5c893" stroke-width="2"/>
+ <path d="M0 370h500v9H0z" fill="#242b2d"/>
+ <ellipse cx="244" cy="315" rx="144" ry="35" fill="url(#shadow)"/>
+ <ellipse cx="250" cy="314" rx="90" ry="21" fill="#18261d" opacity=".5"/>
+ <path id="vase" d="M162 ${top}h176V314a88 19 0 0 1-176 0z" fill="url(#obj)"/>
+ ${flutes}<use href="#vase" fill="url(#texture)" opacity=".12"/>
+ <ellipse cx="250" cy="${top}" rx="88" ry="19" fill="${tones[2]}"/>
+ <ellipse cx="250" cy="${top}" rx="81" ry="16" fill="${tones[5]}"/>
+ <ellipse cx="250" cy="${top+4}" rx="73" ry="12" fill="${tones[0]}"/>
+ <rect y="46" width="500" height="55" fill="#181d21"/>
+ <rect y="49" width="500" height="11" fill="url(#rail)"/><rect y="81" width="500" height="12" fill="url(#rail)"/>
+ <g class="${moving?'moving':''}">
+ <g transform="translate(${moving?250:115} 0)">
+ <path d="M-30 11Q-30-20 66-70" stroke="#1a2127" fill="none" stroke-width="15"/>
+ <rect x="-76" y="17" width="152" height="92" rx="10" fill="#0d1216"/>
+ <path d="M-50 116h100l-19 41h-62z" fill="#252d32"/>
+ <rect x="-18" y="137" width="36" height="17" rx="2" fill="url(#metal)"/>
+ <path d="M-18 141h36m-36 4h36m-36 4h36" stroke="#15191c" stroke-width="2"/>
+ <path d="M-14 153h28v10l-12 18h-4l-12-18z" fill="url(#bed)"/>
+ <path d="M-60 22Q-60 11-46 11h92q14 0 14 11v98l-16 18h-88l-16-18z" fill="url(#tool)"/>
+ <rect x="-51" y="18" width="102" height="98" rx="9" fill="#222c32"/>
+ <rect x="-40" y="35" width="80" height="69" rx="10" fill="url(#grille)"/>
+ <circle cy="68" r="32" fill="#10161b" stroke="#48545b" stroke-width="3"/>
+ ${repeat(9,i=>`<path d="M0-5Q-29-6-18-22L-6-29Q-15-14 0-5" transform="translate(0 68) rotate(${i*40})" fill="#384249"/>`)}
+ <circle cy="68" r="12" fill="#192026" stroke="#303b41" stroke-width="2"/>
+ <rect x="-19" y="124" width="38" height="3" rx="1.5" fill="${tones[2]}"/>
+ </g></g>
+ <rect width="500" height="379" filter="url(#grain)" opacity=".085"/>
+ </svg>`;
+}
+
+const screenRoot = document.getElementById("artwork");
+const devices = [{state:'run'},{state:'paused'},{state:'stale'}];
+const printer=`<svg class="printer" viewBox="0 0 170 182" aria-hidden="true"><use href="#h2d"/></svg>`;
+
+const mode = location.hash.slice(1);
+const index = mode==='PrintGray'?2:mode==='PrintOrange'||mode==='Paused'?1:0;
+
+ const variant = mode.startsWith("Print")?"printer":mode==="Chamber"?"plate":mode==="Toolhead"?"head":"idle";
+ const item = devices[+index];
+ screenRoot.innerHTML = variant === 'printer' ? printer : camera(item);
+ screenRoot.className = item.state;
+ if(variant==='plate')screenRoot.querySelector('.moving').remove();
+ if(variant==='head') {
+  const group=screenRoot.querySelector('.moving');
+  [...group.parentElement.children].forEach(el=>{if(el!==group&&el.tagName!=='defs')el.remove()});
+  group.removeAttribute('class');
+ }
+
+</script></body>
