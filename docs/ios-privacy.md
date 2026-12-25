@@ -17,6 +17,7 @@
 ## 本地网络和相机
 
 - **本地网络**用于从已添加的打印机读取状态和画面，或连接你选择的电脑进行配对。应用在前台通过 Wi-Fi 验证打印机证书和序列号，使用访问码认证。任务状态、进度、层数、温度和异常信息用于本机显示，不建立云端历史记录。
+- **打印任务**切换时，为避免把上一个任务的进度显示在新任务上，应用会在内存里比对打印机上报的任务编号、子任务名称和打印文件名。这些信息不会写入配对资料或诊断记录，也不会发送给开发者或配对电脑。
 - **打印机摄像头**只在你打开监控时传来画面。「全部监控」同时连接多台打印机，放大一路时其他画面仍保持连接。应用不录像、不转发，单次最长两分钟，离开监控或切到后台即停止。
 - **iPhone 相机**仅在你主动扫码时用于本机识别二维码，不保存照片。拒绝相机权限仍可手动添加打印机。撤销本地网络权限后，直连打印机和在线配对将不可用。
 
@@ -44,6 +45,7 @@ Updated December 25, 2026 · [Support](ios-support.md)
 
 - Printer names, models, local addresses, serial numbers and access codes are kept in the device-only Keychain for authentication and connection. They are available only when the phone is unlocked and do not sync through iCloud Keychain. Sorting preferences are stored in app settings.
 - While the app is active, it verifies the printer certificate and serial number and reads status over Wi-Fi. Live video starts only on request. The grid keeps other feeds connected while you enlarge one. Video stops on exit, in the background or after two minutes. The app does not record or forward footage.
+- To distinguish consecutive print jobs, the app compares job IDs, subtask names and print file names in memory. These values are not saved in pairing records or diagnostics or sent to the developer or a paired computer.
 - The phone camera reads pairing codes locally on request. No photos are saved. You can add printers manually. Revoke Camera or Local Network access in iOS Settings. Without local network access, direct monitoring and online pairing will stop working.
 - Online pairing checks the Wi-Fi interface address and subnet mask locally and exchanges temporary verification data with a computer you select on the same subnet. Offline imports are decrypted locally. For transfers to a computer, the selected count is sent first. Only after you confirm does the app send the selected printer details, including access codes, over an encrypted connection. The recipient can save and use these credentials. Delete copies on the receiving computer separately.
 - Remove a printer in its details or use 设置 → 隐私与数据 → 移除本机全部配对 to erase all pairings before uninstalling. Keychain records may survive removal of the app.
