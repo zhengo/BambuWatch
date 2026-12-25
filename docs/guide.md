@@ -18,7 +18,7 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 3. 进入「设备管理」，核对设备，点「配对」，在电脑本机输入打印机网络设置里的 8 位访问码。找不到时可手动添加。多台设备建议用「1 号机」「2 号机」这样的名字。
 4. 在「设置」测试通知，按需打开「开机自动启动」。点面板外部收起，状态监控继续运行。彻底退出请右键托盘图标。
 
-[![首页操作示意](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
+[![首页操作示意](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
 
 ## 02　查看进度和处理提醒
 
@@ -34,7 +34,7 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 点「全部监控」即可打开平铺。窗口会根据屏幕比例和设备数量自动安排位置。观看期间画面位置固定，某一路连接失败不会中断其他画面。
 
-[![多路监控示意](https://raw.githubusercontent.com/zhengo/BambuWatch/main/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
+[![多路监控示意](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
 
 - 点任一画面进入全屏。移动鼠标可显示操作栏，左右键切换设备，点击画面或按 Esc 返回平铺。
 - 看到竹哨图标时先读提示。正在连接可稍候。失败时检查设备是否在线、是否允许局域网实况、是否有人占用相机，再点该路「重试」。
@@ -44,7 +44,7 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 电脑显示二维码，手机负责扫描。电脑、手机和打印机需在同一可信内网网段。先确认要把设备添加到哪一端。
 
-[![双向配对示意](https://raw.githubusercontent.com/zhengo/BambuWatch/refs/heads/main/docs/scan.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/scan.webp)
+[![双向配对示意](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/scan.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/scan.webp)
 
 在线邀请两分钟内有效，每次可选 1 至 16 台。请核对两端显示的标识，和预期不符就拒绝。电脑接收时，手机还需确认发送。访问码随所选设备一起加密传输。序列号已存在时保留原记录，若地址与另一台设备冲突，本批不导入。没有收到回执时，先在接收端查看设备列表。
 
