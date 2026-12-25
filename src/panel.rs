@@ -1092,14 +1092,24 @@ impl App {
         );
         c.center(
             20,
-            484,
+            478,
             364,
-            30,
+            21,
             concat!(
-                "竹哨   ",
+                "竹哨 ",
                 env!("CARGO_PKG_VERSION"),
-                "     ·     Windows 11   /   x64"
+                "   ·   Windows 11 x64   ·   MIT 许可"
             ),
+            12,
+            false,
+            t.sub,
+        );
+        c.center(
+            20,
+            500,
+            364,
+            21,
+            env!("BAMBUWATCH_COPYRIGHT"),
             12,
             false,
             t.sub,

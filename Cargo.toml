@@ -1,6 +1,6 @@
 [package]
 name = "bambuwatch"
-version = "1.6.1"
+version = "1.6.4"
 license = "MIT"
 description = "Windows tray monitor for multiple Bambu Lab printers on a LAN"
 edition = "2024"
@@ -30,7 +30,7 @@ rustls = {version="0.23",default-features=false,features=["ring","std"],optional
 rcgen = {version="0.14",default-features=false,features=["ring","crypto"],optional=true}
 simple-dns = {version="0.13",optional=true}
 md5 = "0.8"
-windows = { version = "0.62", features = ["Win32_Media_MediaFoundation","Win32_System_Com"] }
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D","Win32_Graphics_Direct3D11","Win32_Graphics_Dxgi_Common","Win32_Media_MediaFoundation","Win32_System_Com","Win32_System_Ole","Win32_System_Variant"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = {version = "0.6", features = ["all"]}

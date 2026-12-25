@@ -52,6 +52,7 @@ impl Session {
             width: 32,
             height: 20,
             pixels: vec![0x123456; 640],
+            gpu: false,
         };
         Self(Arc::new(Shared {
             stop: AtomicBool::new(false),
@@ -77,12 +78,12 @@ impl Session {
                 let result = worker.play(&d);
                 worker.socket.lock().unwrap().take();
                 if let Err(msg) = result {
-                    worker.publish(View::Error(msg))
+                    worker.publish(View::Error(msg));
                 }
             })
             .is_err()
         {
-            state.publish(View::Error("无法启动视频线程"))
+            state.publish(View::Error("无法启动视频线程"));
         }
         Self(state)
     }
@@ -101,9 +102,9 @@ impl Shared {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }
-    fn publish(&self, view: View) {
+    fn publish(&self, view: View) -> Option<Vec<u32>> {
         if self.stopped() {
-            return;
+            return None;
         }
         if let View::Error(msg) = &view {
             record_diag(match *msg {
@@ -113,7 +114,7 @@ impl Shared {
                 _ => Diag::VideoError,
             });
         }
-        *self.view.lock().unwrap() = view;
+        let previous = std::mem::replace(&mut *self.view.lock().unwrap(), view);
         let (mode, region) = *self.target.lock().unwrap();
         if mode != DisplayMode::Hidden && self.hwnd != 0 && !self.stopped() {
             unsafe {
@@ -123,6 +124,10 @@ impl Shared {
                     0,
                 );
             }
+        }
+        match previous {
+            View::Live(f) => Arc::try_unwrap(f).ok().map(|frame| frame.pixels),
+            _ => None,
         }
     }
     fn play(&self, d: &Device) -> Result<()> {
@@ -153,6 +158,13 @@ impl Shared {
         let mut started = false;
         while !self.stopped() {
             if last.elapsed() > Duration::from_secs(if started { 6 } else { 14 }) {
+                if decoder.hardware() {
+                    decoder = Decoder::software().map_err(|_| DECODE)?;
+                    assembler.reset();
+                    started = false;
+                    last = Instant::now();
+                    continue;
+                }
                 return Err(NO_FRAME);
             }
             if client.read(&mut data)?.is_none() {
@@ -163,15 +175,25 @@ impl Shared {
             }
             if assembler.packet(&data, &client.headers)? {
                 let mode = self.target.lock().unwrap().0;
-                if let Some(frame) = decoder.push(&assembler.unit, mode).map_err(|_e| {
-                    #[cfg(test)]
-                    eprintln!("decoder HRESULT {:?}", _e.code());
-                    DECODE
-                })? {
+                let frame = match decoder.push(&assembler.unit, mode) {
+                    Ok(f) => f,
+                    // Rejoin at the next IDR on driver failure, keeping the same RTSP session.
+                    Err(_) if decoder.hardware() => {
+                        decoder = Decoder::software().map_err(|_| DECODE)?;
+                        assembler.reset();
+                        started = false;
+                        last = Instant::now();
+                        continue;
+                    }
+                    Err(_) => return Err(DECODE),
+                };
+                if let Some(frame) = frame {
                     if !started {
                         record_diag(Diag::VideoReady);
                     }
-                    self.publish(View::Live(Arc::new(frame)));
+                    decoder.spare = self
+                        .publish(View::Live(Arc::new(frame)))
+                        .unwrap_or_default();
                     last = Instant::now();
                     started = true;
                 }

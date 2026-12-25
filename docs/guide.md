@@ -1,8 +1,8 @@
-[返回项目首页](../README.md) · [下载 Windows 便携包](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-win-x64.zip) · [离线版指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-guide.html)
+[返回项目首页](../README.md) · [下载 Windows 便携包](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip) · [SHA-256 校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip.sha256) · [离线版指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-guide.html)
 
 # 竹哨使用指南
 
-Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
+Windows 11 x64 · 1.6.4　|　多台拓竹打印机局域网监控
 
 ## 移动端进展
 
@@ -13,7 +13,7 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 ## 01　从下载到第一台上线
 
-1. 在 GitHub 的正式发布页下载 BambuWatch-v1.6.1-win-x64.zip，解压到一个固定目录。双击 BambuWatch.exe 即可运行，不需要安装播放器或开发工具。
+1. 在 GitHub 的正式发布页下载 BambuWatch-v1.6.4-win-x64.zip，解压到一个固定目录。双击 BambuWatch.exe 即可运行，不需要安装播放器或开发工具。
 2. 在时钟旁找到薄荷绿喷嘴图标。若没有显示，点任务栏的上箭头。电脑和打印机应在同一个可信内网，首次发现约需 15 秒。
 3. 进入「设备管理」，核对设备，点「配对」，在电脑本机输入打印机网络设置里的 8 位访问码。找不到时可手动添加。多台设备建议用「1 号机」「2 号机」这样的名字。
 4. 在「设置」测试通知，按需打开「开机自动启动」。点面板外部收起，状态监控继续运行。彻底退出请右键托盘图标。
@@ -36,7 +36,9 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 [![多路监控示意](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
 
-- 点任一画面进入全屏。移动鼠标可显示操作栏，左右键切换设备，点击画面或按 Esc 返回平铺。
+- 点任一画面进入全屏。移动鼠标显示底部控制栏，静止 3 秒后自动隐藏。中间的箭头或键盘左右键可切换设备。图中「返回平铺」在 1.6.4 中改为右下角的退出全屏图标，也可以点击画面或按 Esc。
+- 默认等比铺满视频区域，画面边缘可能有裁切。放大后可点「显示完整」查看四周，再点「铺满画面」恢复。
+- 程序优先使用 GPU 硬件解码，复用视频缓存。不支持时会回退到软件解码。退出监控后释放视频资源，后台状态监控继续运行。
 - 看到竹哨图标时先读提示。正在连接可稍候。失败时检查设备是否在线、是否允许局域网实况、是否有人占用相机，再点该路「重试」。
 - 在平铺页按 Esc 或点「返回概览」断开所有视频。切换应用、收起面板、锁屏或休眠也会结束观看。多路同时解码需要更多资源，平时只看状态不会打开相机。
 
@@ -59,8 +61,8 @@ Windows 11 x64 · 1.6.1　|　多台拓竹打印机局域网监控
 
 ## 06　升级、分发与隐私
 
-退出旧版后再解压新版到原目录。更换路径后请重新设置开机启动。给同事只发公开 ZIP，每人各自配对。项目发布页提供 SHA-256 校验文件，Windows 构建未签名。
+右键单击托盘图标，选择「退出竹哨」，再将新版解压到原目录。重新启动后，在「偏好设置」底部核对版本号 1.6.4。原有配对和偏好继续保留。更换路径后请重新设置开机启动。给同事只发公开 ZIP，每人各自配对。项目发布页提供 SHA-256 校验文件，Windows 构建未签名。
 
 Windows 访问码由当前账户 DPAPI 保护。设备名称、地址、序列号和打印事件保存在本机，事件记录可能含任务名。不要分享设置目录、打印事件原文、摄像头画面、二维码或口令。卸载时先关闭开机启动并退出程序，再按需移除程序与本机数据。
 
-竹哨是独立社区工具，采用 MIT 许可。
+版权所有 © 2026 田正果。竹哨是独立社区工具，采用 MIT 许可。

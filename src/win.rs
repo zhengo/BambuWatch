@@ -473,6 +473,13 @@ impl App {
             .map(|(_, a)| *a)
     }
     unsafe fn message(&mut self, msg: u32, w: usize, l: isize) -> Option<isize> {
+        // Read-only, numeric, local diagnostics for the first ten minutes of --measure.
+        if msg == WM_APP + 0x159 && crate::tls::measuring() {
+            return Some(match w {
+                0..=3 => crate::tls::bytes(w) as isize,
+                _ => self.wall.as_ref().map_or(0, |g| g.metric(w)),
+            });
+        }
         if !cfg!(any(
             feature = "simulation",
             feature = "lab",
@@ -738,6 +745,9 @@ pub fn run() {
                 PostMessageW(other, OPEN, 0, 0);
             }
             return;
+        }
+        if std::env::args().any(|a| a == "--measure") {
+            crate::tls::begin_measurement();
         }
         #[cfg(any(feature = "simulation", feature = "lab", feature = "scan"))]
         let cfg = transfer::simulation_config();

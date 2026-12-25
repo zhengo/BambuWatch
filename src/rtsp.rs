@@ -17,7 +17,7 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "相机返回的数据格式不受支持";
 const DISCONNECTED: &str = "未收到视频，请确认局域网实况已开启，或稍后重试";
 const AUTH: &str = "相机拒绝访问，请核对设备访问码和局域网实况权限";
-type Stream = BufReader<TlsStream<TcpStream>>;
+type Stream = BufReader<TlsStream<tls::Transport>>;
 
 struct Response {
     status: u16,
@@ -262,7 +262,7 @@ fn video(sdp: &str) -> Result<(&str, Vec<u8>)> {
 }
 impl Client {
     pub fn start(sock: TcpStream, d: &Device) -> Result<Self> {
-        let tls = tls::secure(sock, &d.sn)
+        let tls = tls::secure(sock, &d.sn, true)
             .map_err(|_| "无法验证相机证书，请核对设备地址、序列号和系统时间")?;
         let url = format!("rtsps://{}:322/streaming/live/1", d.ip);
         let mut c = Self {

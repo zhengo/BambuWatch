@@ -2,13 +2,17 @@
 
 在 Windows 11 托盘里同时看多台拓竹打印机的状态、进度和预计完成时间。异常时弹出小窗，需要看现场时再打开相机。适合在同一局域网管理多台设备的工作室和团队，重点支持 H2D Pro。
 
-**[下载 Windows 11 x64 免安装版 · 1.6.1](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.1/BambuWatch-v1.6.1-guide.html)　[版本记录](CHANGELOG.md)
+**[下载 Windows 11 x64 免安装版 · 1.6.4](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)　[版本记录](CHANGELOG.md)
 
 免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [移动端进展](#移动端进展)
 
 [![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
 
 图片打不开时，可查看[概览](docs/home.webp)、[全部监控](docs/grid.webp)、[扫码配对](docs/scan.webp)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
+
+## 1.6.4 更新
+
+多路视频优先使用 GPU 硬件解码，复用视频缓存，不支持硬解时自动切换到软件解码。画面默认等比铺满，放大后可在底部控制栏选择「显示完整」。
 
 ## 第一次使用
 
@@ -30,11 +34,11 @@
 
 ## 单台画面与全部监控
 
-点设备右侧的相机只连接这一台。点首页「全部监控」会平铺所有已配对设备，按屏幕比例和设备数自动调整行列。每一路可单独重试。点击画面全屏，用左右方向键切换，按 Esc 返回平铺，再按一次回首页。
+点设备右侧的相机只连接这一台。点首页「全部监控」会平铺所有已配对设备，按屏幕比例和设备数自动调整行列。每一路可单独重试。点击画面全屏，移动鼠标唤出底部控制栏。用中间的箭头或键盘左右键切换设备，点右下角的退出全屏图标或按 Esc 返回平铺，再按一次 Esc 回首页。
 
 [![全部监控操作示意，单路点按放大，暂时无法显示画面时可单独重试](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
 
-全屏与平铺复用连接。退出监控后断开视频，状态订阅继续运行。相机仅按需连接，不录像、不上传画面。多人同时查看同一台打印机时，固件可能限制并发。
+图中「返回平铺」表示退出全屏，1.6.4 的入口在右下角。全屏与平铺复用连接。退出监控后断开视频，状态订阅继续运行。相机仅按需连接，不录像、不上传画面。多人同时查看同一台打印机时，固件可能限制并发。
 
 ## 与 iPhone 双向扫码
 
@@ -73,4 +77,4 @@
 
 [详细使用说明](packaging/使用说明.txt) · [第三方声明](packaging/第三方声明.txt) · [反馈问题](https://github.com/zhengo/BambuWatch/issues)
 
-竹哨是独立社区项目，与拓竹官方无隶属关系。
+版权所有 © 2026 田正果。竹哨是独立社区项目，与拓竹官方无隶属关系。

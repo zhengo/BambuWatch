@@ -8,6 +8,7 @@ use crate::{
 #[cfg(feature = "pairing")]
 use windows_sys::Win32::System::RemoteDesktop::*;
 
+static PAINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const BAR_TIMER: usize = 9;
 const BG: u32 = 0xeaf6f2;
 const TILE: u32 = 0xffffff;
@@ -22,10 +23,42 @@ pub struct Grid {
     feeds: Vec<Feed>,
     focus: Option<usize>,
     controls: bool,
+    fit: bool,
     pub pressed: Option<Action>,
 }
 
+impl Grid {
+    pub fn metric(&self, w: usize) -> isize {
+        match w {
+            4 => self
+                .feeds
+                .iter()
+                .filter(|f| matches!(f.session.view(), View::Live(_)))
+                .count() as isize,
+            5 => self.focus.is_some() as isize,
+            6 => self.fit as isize,
+            7 => PAINTED.load(Ordering::Relaxed) as isize,
+            8 => self
+                .feeds
+                .iter()
+                .filter(|f| matches!(f.session.view(),View::Live(frame) if frame.gpu))
+                .count() as isize,
+            9 => self.controls as isize,
+            10 => self.focus.map_or(0, |i| i as isize + 1),
+            _ => 0,
+        }
+    }
+}
 impl App {
+    pub fn grid_fit(&mut self) {
+        if let Some(grid) = self.wall.as_mut()
+            && grid.focus.is_some()
+        {
+            grid.fit = !grid.fit;
+            self.grid_mouse();
+            self.refresh();
+        }
+    }
     pub fn open_grid(&mut self) {
         if self.page != Home
             || self.slots.is_empty()
@@ -55,6 +88,7 @@ impl App {
             feeds,
             focus: None,
             controls: true,
+            fit: false,
             pressed: None,
         });
         #[cfg(feature = "pairing")]
@@ -222,7 +256,13 @@ impl App {
                         self.hover,
                     );
                     let units = |value: i32| (value * 96 + self.dpi - 1) / self.dpi;
-                    self.draw_grid(&mut c, units(bounds.right), units(bounds.bottom), &r);
+                    self.draw_grid(
+                        &mut c,
+                        units(bounds.right),
+                        units(bounds.bottom),
+                        &r,
+                        &bounds,
+                    );
                     self.hits = std::mem::take(&mut c.hits);
                 }
                 if buffered {
@@ -240,7 +280,7 @@ impl App {
             EndPaint(self.hwnd, &ps);
         }
     }
-    fn draw_grid(&self, c: &mut Canvas, w: i32, h: i32, dirty: &RECT) {
+    fn draw_grid(&self, c: &mut Canvas, w: i32, h: i32, dirty: &RECT, bounds: &RECT) {
         c.fill(0, 0, w, h, 0, BG);
         let Some(grid) = &self.wall else { return };
         let count = grid.feeds.len();
@@ -248,33 +288,107 @@ impl App {
             let feed = &grid.feeds[n];
             let view = feed.session.view();
             c.hit(0, 0, w, h, Back);
-            draw_video(c, 0, 0, w, h, &view, n);
+            const EDGE: i32 = 14;
+            if let View::Live(f) = &view {
+                // Client pixels, not rounded logical units, keep opposite edges identical.
+                let inset = c.p(EDGE);
+                render_frame(
+                    c,
+                    RECT {
+                        left: inset,
+                        top: inset,
+                        right: bounds.right - inset,
+                        bottom: bounds.bottom - inset,
+                    },
+                    f,
+                    !grid.fit,
+                    16,
+                );
+            } else {
+                draw_video(c, EDGE, EDGE, w - 2 * EDGE, h - 2 * EDGE, &view, n);
+            }
             if grid.controls || !matches!(view, View::Live(_)) {
-                c.fill(0, 0, w, 58, 0, TILE);
-                c.button(14, 11, 105, 36, "返回平铺", false, Back);
+                let y = h - 76;
+                glass(c, 24, y, w - 48, 52);
+                c.hit(24, y, w - 48, 52, WallBar);
+                let white = 0xffffff;
+                c.fill(
+                    42,
+                    y + 22,
+                    8,
+                    8,
+                    4,
+                    match view {
+                        View::Live(_) => 0x53e4ac,
+                        View::Connecting => 0xffcb72,
+                        _ => 0xff877d,
+                    },
+                );
                 c.text(
-                    135,
-                    0,
-                    w - 360,
-                    58,
+                    60,
+                    y,
+                    (w / 2 - 154).max(1),
+                    52,
                     &self.cfg.devices[feed.id].name,
-                    17,
+                    16,
                     true,
-                    0x163c36,
+                    white,
                 );
-                c.right(
-                    w - 223,
-                    0,
-                    85,
-                    58,
+                let middle = w / 2;
+                for (x, icon, action) in [
+                    (middle - 81, '\u{e76b}', StepFeed(-1)),
+                    (middle + 41, '\u{e76c}', StepFeed(1)),
+                    (w - 72, '\u{e73f}', ExitFocus),
+                ] {
+                    let hot = c.hover == Some(action);
+                    if hot {
+                        c.fill(x, y + 6, 40, 40, 9, 0x35675e);
+                    }
+                    c.glyph(
+                        x,
+                        y + 6,
+                        40,
+                        40,
+                        icon,
+                        18,
+                        if hot { 0x9bffda } else { white },
+                    );
+                    c.hit(x, y + 6, 40, 40, action);
+                }
+                c.center(
+                    middle - 41,
+                    y,
+                    82,
+                    52,
                     &format!("{} / {}", n + 1, count),
-                    14,
-                    false,
-                    c.theme.sub,
+                    15,
+                    true,
+                    white,
                 );
-                c.icon(w - 131, 13, '\u{e76b}', StepFeed(-1));
-                c.icon(w - 91, 13, '\u{e76c}', StepFeed(1));
-                c.icon(w - 46, 13, '\u{e8bb}', Go(Home));
+                if matches!(view, View::Live(_)) {
+                    if c.hover == Some(FitVideo) {
+                        c.fill(w - 175, y + 7, 92, 38, 9, 0x35675e);
+                    }
+                    c.center(
+                        w - 175,
+                        y,
+                        92,
+                        52,
+                        if grid.fit {
+                            "铺满画面"
+                        } else {
+                            "显示完整"
+                        },
+                        14,
+                        false,
+                        white,
+                    );
+                    c.hit(w - 175, y + 5, 92, 42, FitVideo);
+                }
+                if c.hover == Some(ExitFocus) {
+                    c.fill(w - 125, y - 42, 101, 34, 8, 0x132d2c);
+                    c.center(w - 125, y - 42, 101, 34, "退出全屏", 13, false, white)
+                }
             }
             return;
         }
@@ -378,6 +492,65 @@ impl App {
     }
 }
 
+// Stretch one dark pixel into a rounded translucent overlay without copying a frame.
+fn glass(c: &Canvas, x: i32, y: i32, w: i32, h: i32) {
+    unsafe {
+        let src = CreateCompatibleDC(c.dc);
+        let bitmap = CreateCompatibleBitmap(c.dc, 1, 1);
+        let saved = SaveDC(c.dc);
+        let mut done = false;
+        if !src.is_null() && !bitmap.is_null() && saved != 0 {
+            let old = SelectObject(src, bitmap);
+            SetPixelV(src, 0, 0, 0x00241e0d);
+            let mut origin = POINT::default();
+            GetViewportOrgEx(c.dc, &mut origin);
+            let (x0, y0, x1, y1) = (c.p(x), c.p(y), c.p(x + w), c.p(y + h));
+            let clip = CreateRoundRectRgn(
+                x0 + origin.x,
+                y0 + origin.y,
+                x1 + origin.x + 1,
+                y1 + origin.y + 1,
+                c.p(26),
+                c.p(26),
+            );
+            if !clip.is_null() {
+                if ExtSelectClipRgn(c.dc, clip, RGN_AND) > NULLREGION {
+                    done = GdiAlphaBlend(
+                        c.dc,
+                        x0,
+                        y0,
+                        x1 - x0,
+                        y1 - y0,
+                        src,
+                        0,
+                        0,
+                        1,
+                        1,
+                        BLENDFUNCTION {
+                            SourceConstantAlpha: 202,
+                            ..Default::default()
+                        },
+                    ) != 0;
+                }
+                DeleteObject(clip);
+            }
+            SelectObject(src, old);
+        }
+        if saved != 0 {
+            RestoreDC(c.dc, saved);
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !src.is_null() {
+            DeleteDC(src);
+        }
+        if !done {
+            c.fill(x, y, w, h, 13, 0x102926);
+        }
+    }
+}
+
 // Compute the best fit for the actual display, rather than a fixed camera count.
 // The final row is centred. Keep the same footer size in layout and rendering.
 struct Layout {
@@ -400,7 +573,7 @@ impl Layout {
         } else {
             14
         };
-        let pad = if count > 12 { 3 } else { 6 };
+        let pad = 1;
         let mut best = Self {
             screen: w,
             count,
@@ -517,8 +690,18 @@ fn mark(c: &Canvas, center: i32, cy: i32, size: i32) {
 }
 fn draw_video(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, view: &View, n: usize) {
     if let View::Live(f) = view {
-        c.fill(x, y, w, h, 0, 0xdff1ed);
-        draw_frame(c, x, y, w, h, f);
+        render_frame(
+            c,
+            RECT {
+                left: c.p(x),
+                top: c.p(y),
+                right: c.p(x + w),
+                bottom: c.p(y + h),
+            },
+            f,
+            true,
+            11,
+        );
         return;
     }
     c.fill(x, y, w, h, 10, 0xe5f8f1);
@@ -606,30 +789,83 @@ fn draw_video(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, view: &View, n: us
     }
 }
 pub fn draw_frame(c: &Canvas, x: i32, y: i32, w: i32, h: i32, f: &Frame) {
+    render_frame(
+        c,
+        RECT {
+            left: c.p(x),
+            top: c.p(y),
+            right: c.p(x + w),
+            bottom: c.p(y + h),
+        },
+        f,
+        false,
+        9,
+    );
+}
+fn render_frame(c: &Canvas, rect: RECT, f: &Frame, cover: bool, radius: i32) {
     let mut info = BITMAPINFO::default();
     info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
     info.bmiHeader.biWidth = f.width as i32;
     info.bmiHeader.biHeight = -(f.height as i32);
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
-    let (cw, ch) = (c.p(x + w) - c.p(x), c.p(y + h) - c.p(y));
-    let dw = ((ch as usize * f.width / f.height) as i32).min(cw).max(1);
-    let dh = ((cw as usize * f.height / f.width) as i32).min(ch).max(1);
+    let (cw, ch) = (rect.right - rect.left, rect.bottom - rect.top);
+    if cw <= 0 || ch <= 0 {
+        return;
+    }
+    let (fw, fh) = (f.width as i32, f.height as i32);
+    let scaled = |a: i32, b: i32, d: i32| {
+        ((a as i64 * b as i64 + if cover { d as i64 - 1 } else { 0 }) / d as i64).max(1) as i32
+    };
+    let (dw, dh) = if (cw as i64 * fh as i64 >= ch as i64 * fw as i64) == cover {
+        (cw, scaled(cw, fh, fw))
+    } else {
+        (scaled(ch, fw, fh), ch)
+    };
+    let dx = rect.left + (cw - dw) / 2;
+    let dy = rect.top + (ch - dh) / 2;
+    let (x, y, width, height) = (dx.max(rect.left), dy.max(rect.top), dw.min(cw), dh.min(ch));
+    let diameter = (2 * c.p(radius)).min(width).min(height);
     unsafe {
-        StretchDIBits(
-            c.dc,
-            c.p(x) + (cw - dw) / 2,
-            c.p(y) + (ch - dh) / 2,
-            dw,
-            dh,
-            0,
-            0,
-            f.width as i32,
-            f.height as i32,
-            f.pixels.as_ptr().cast(),
-            &info,
-            DIB_RGB_COLORS,
-            SRCCOPY,
+        // GDI regions use device coordinates, even on a translated dirty-tile DC.
+        let mut origin = POINT::default();
+        GetViewportOrgEx(c.dc, &mut origin);
+        let (left, top) = (x + origin.x, y + origin.y);
+        let saved = SaveDC(c.dc);
+        if saved == 0 {
+            return;
+        }
+        let clip = CreateRoundRectRgn(
+            left,
+            top,
+            left + width + 1,
+            top + height + 1,
+            diameter,
+            diameter,
         );
+        if !clip.is_null() {
+            if ExtSelectClipRgn(c.dc, clip, RGN_AND) > NULLREGION {
+                let lines = StretchDIBits(
+                    c.dc,
+                    dx,
+                    dy,
+                    dw,
+                    dh,
+                    0,
+                    0,
+                    fw,
+                    fh,
+                    f.pixels.as_ptr().cast(),
+                    &info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                if lines > 0 && crate::tls::measuring() {
+                    PAINTED.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            DeleteObject(clip);
+        }
+        RestoreDC(c.dc, saved);
     }
 }

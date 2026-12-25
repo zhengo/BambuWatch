@@ -1,5 +1,6 @@
 // Small multi-resolution tray and Explorer icons, linked directly as Win32 resources.
 use std::{env, fs, path::PathBuf};
+const COPYRIGHT: &str = "版权所有 © 2026 田正果";
 fn word(v: &mut Vec<u8>, x: u16) {
     v.extend(x.to_le_bytes())
 }
@@ -96,6 +97,7 @@ fn version_info() -> Vec<u8> {
         ("ProductName", "竹哨 BambuWatch"),
         ("OriginalFilename", "BambuWatch.exe"),
         ("CompanyName", "BambuWatch contributors"),
+        ("LegalCopyright", COPYRIGHT),
     ]
     .iter()
     .map(|(k, v)| block(k, true, &utf16(v), &[]))
@@ -115,6 +117,7 @@ fn version_info() -> Vec<u8> {
     block("VS_VERSION_INFO", false, &fixed, &[strings, vars])
 }
 fn main() {
+    println!("cargo:rustc-env=BAMBUWATCH_COPYRIGHT={COPYRIGHT}");
     if ![
         "CARGO_FEATURE_SCAN",
         "CARGO_FEATURE_SIMULATION",
@@ -125,6 +128,7 @@ fn main() {
     {
         println!("cargo:rustc-link-lib=delayimp");
         println!("cargo:rustc-link-arg=/DELAYLOAD:mfplat.dll");
+        println!("cargo:rustc-link-arg=/DELAYLOAD:d3d11.dll");
     }
     let mut res = vec![];
     entry(&mut res, 0, 0, &[]);
