@@ -202,16 +202,16 @@ impl App {
             }
             unsafe {
                 let p = |n| crate::paint::scaled(n, self.dpi);
-                self.input_font = crate::paint::font(p(20), false, false);
+                self.input_font = crate::paint::font(p(17), false, false);
                 let h = CreateWindowExW(
                     0,
                     w!("EDIT"),
                     w!(""),
                     WS_VISIBLE | WS_CHILD | WS_TABSTOP | ES_PASSWORD as u32 | ES_AUTOHSCROLL as u32,
-                    p(37),
-                    p(202),
-                    p(328),
-                    p(31),
+                    p(43),
+                    p(166),
+                    p(273),
+                    p(24),
                     self.hwnd,
                     null_mut(),
                     GetModuleHandleW(null()),

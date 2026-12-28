@@ -3,9 +3,10 @@ use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*};
 pub fn paint(c: &Canvas, code: &qrcodegen::QrCode) {
     // Use integer physical pixels, including a four-module quiet zone.
     let n = code.size();
-    let k = (c.p(304) / (n + 8)).max(1);
-    let left = c.p(202) - k * n / 2;
-    let top = c.p(263) - k * n / 2;
+    let area = c.rect(50, 111, 304, 304);
+    let k = ((area.right - area.left).min(area.bottom - area.top) / (n + 8)).max(1);
+    let left = (area.left + area.right - k * n) / 2;
+    let top = (area.top + area.bottom - k * n) / 2;
     unsafe {
         let white = CreateSolidBrush(bgr(0xffffff));
         FillRect(

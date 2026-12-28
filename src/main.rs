@@ -84,6 +84,7 @@ enum Action {
     FitVideo,
     ExitFocus,
     WallBar,
+    SortMenu,
     SortByName(bool),
     Switch(usize),
     Move(i32),
@@ -152,6 +153,7 @@ struct App {
     history: Vec<String>,
     report: Vec<diagnostics::Row>,
     memory_only: bool,
+    sort_open: bool,
     hover: Option<Action>,
     hits: Vec<(RECT, Action)>,
     edits: Vec<HWND>,
@@ -202,6 +204,7 @@ impl App {
             history: vec![],
             report: vec![],
             memory_only: false,
+            sort_open: false,
             hover: None,
             hits: vec![],
             edits: vec![],
@@ -533,6 +536,7 @@ impl App {
         } else {
             0
         };
+        self.sort_open = false;
         self.hover = None;
         self.error.clear();
         self.asking = false;
@@ -766,7 +770,17 @@ impl App {
                 self.refresh()
             }
             CopyDiagnostics | ClearDiagnostics => {}
+            SortMenu => {
+                self.sort_open = self.page == Home && !self.sort_open;
+                self.hover = None;
+                self.hits.clear();
+                self.refresh()
+            }
             SortByName(by_name) => {
+                self.sort_open = false;
+                self.hover = None;
+                self.hits.clear();
+                self.refresh();
                 if self.page != Home || by_name == self.cfg.sort_by_name {
                     return;
                 }

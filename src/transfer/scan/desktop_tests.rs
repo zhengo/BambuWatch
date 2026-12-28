@@ -96,7 +96,13 @@ fn native_one_approval_refusal_and_leave() {
         wait(&mut a, Step::Confirm);
         a.hits = render_with_hits(&a, "standard_approve");
         assert!(a.edits.is_empty() && a.transfer.job.as_ref().unwrap().qr.is_none());
-        let l = 293 | (406 << 16);
+        let r = a
+            .hits
+            .iter()
+            .find(|(_, action)| *action == Pair(Allow))
+            .unwrap()
+            .0;
+        let l = ((r.left + r.right) / 2) as isize | ((((r.top + r.bottom) / 2) as isize) << 16);
 
         a.test_mouse(WM_LBUTTONUP, l);
         assert!(a.transfer.step == Step::Confirm && !gate.transferred.load(Ordering::Acquire));

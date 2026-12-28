@@ -1,6 +1,6 @@
 use super::*;
-pub const FIELD_TOP: i32 = 128;
-pub const SPACING: i32 = 72;
+pub const FIELD_TOP: i32 = 107;
+pub const SPACING: i32 = 59;
 fn mins(v: Option<u32>) -> String {
     match v {
         Some(0) => "不足 1 分钟".into(),
@@ -72,48 +72,31 @@ impl App {
             return;
         }
         let t = c.theme;
-        c.fill(0, 0, W, H, 0, t.bg);
+
+        c.fill(0, 0, W, H, 0, t.backdrop);
         if self.page == Home {
-            c.logo(20, 17);
-            c.text(62, 12, 52, 40, "竹哨", 21, true, t.fg);
-            if self.slots.is_empty() {
-                c.text(111, 16, 87, 36, "BambuWatch", 12, false, t.sub);
-            } else {
+            c.brand(18, 15, 28);
+            c.text(55, 8, 90, 41, "竹哨", 17, true, t.fg);
+            if !self.slots.is_empty() {
                 let hot = c.hover == Some(AllCameras);
-                c.fill(110, 17, 84, 32, 8, if hot { 0x00855c } else { t.tint });
-                let ink = if hot { 0xffffff } else { t.accent };
-                for x in [118, 125] {
-                    for y in [27, 34] {
-                        c.fill(x, y, 5, 5, 1, ink);
+                let (bg, ink) = if hot {
+                    (t.accent, t.bg)
+                } else {
+                    (t.tint, t.accent)
+                };
+                c.fill(178, 14, 90, 30, 9, bg);
+                for x in [190, 197] {
+                    for y in [23, 30] {
+                        c.fill(x, y, 6, 6, 2, ink);
+                        c.fill(x + 1, y + 1, 4, 4, 1, bg);
                     }
                 }
-                c.text(136, 17, 56, 32, "全部监控", 12, true, ink);
-                c.hit(110, 15, 84, 36, AllCameras);
-            }
-            c.fill(201, 17, 108, 32, 9, t.dim);
-            for (x, by_name, label) in [(203, false, "按状态"), (255, true, "按名称")] {
-                let action = SortByName(by_name);
-                let active = self.cfg.sort_by_name == by_name;
-                if active {
-                    c.fill(x, 19, 52, 28, 7, 0x00855c)
-                } else if c.hover == Some(action) {
-                    c.fill(x, 19, 52, 28, 7, t.tint)
-                }
-                c.center(
-                    x,
-                    19,
-                    52,
-                    28,
-                    label,
-                    12,
-                    active,
-                    if active { 0xffffff } else { t.fg },
-                );
-                c.hit(x, 15, 52, 36, action);
+                c.text(208, 14, 56, 30, "全部监控", 12, true, ink);
+                c.hit(178, 12, 90, 34, AllCameras);
             }
             c.icon(
-                316,
-                17,
+                276,
+                13,
                 if self.muted > now() {
                     '\u{e7ed}'
                 } else {
@@ -129,9 +112,9 @@ impl App {
                     feature = "scan"
                 ))
             {
-                c.logo(15, 17)
+                c.brand(16, 13, 28)
             } else {
-                c.icon(12, 17, '\u{e72b}', Back);
+                c.icon(10, 11, '\u{e72b}', Back);
             }
             let title = match self.page {
                 History => "事件记录",
@@ -175,12 +158,23 @@ impl App {
                 Record(_) => "事件详情",
                 _ => "",
             };
-            c.text(54, 12, 240, 41, title, 19, true, t.fg);
+
+            c.text(50, 7, 206, 40, title, 17, true, t.fg);
         }
-        c.icon(354, 17, '\u{e8bb}', Hide);
+        c.icon(
+            313,
+            if self.page == Home { 13 } else { 11 },
+            '\u{e8bb}',
+            Hide,
+        );
         match self.page {
             #[cfg(feature = "pairing")]
-            FromPhone | ToPhone => self.draw_pair(c),
+            FromPhone | ToPhone => {
+                c.card(14, 49, 332, 378, 15);
+                c.pairing_layout = true;
+                self.draw_pair(c);
+                c.pairing_layout = false;
+            }
             Home | Devices => self.dashboard(c),
             Options => self.options(c),
             History => self.events(c),
@@ -221,75 +215,143 @@ impl App {
                 format!("发现 {} 台打印机   ·   待配对", ids.len())
             }
         } else if alerts > 0 {
-            format!("{online}/{total} 在线    ·    {alerts} 台需要处理")
+            format!("{online}/{total} 在线  ·  {alerts} 台需要处理")
         } else if !self.near.is_empty() {
-            format!("{online}/{total} 在线    ·    {} 台待配对", self.near.len())
+            format!("{online}/{total} 在线  ·  {} 台待配对", self.near.len())
         } else {
-            format!("{online}/{total} 在线    ·    {busy} 台任务进行中")
+            format!("{online}/{total} 在线  ·  {busy} 台打印中")
         };
-        if cfg!(feature = "pairing") && self.page == Devices {
+
+        let home = self.page == Home;
+        let preview = cfg!(any(
+            feature = "lab",
+            feature = "simulation",
+            feature = "scan"
+        ));
+        let color = if alerts > 0 || !self.error.is_empty() {
+            t.red
+        } else {
+            t.sub
+        };
+        if home {
+            let dot = if alerts > 0 {
+                t.red
+            } else if online > 0 {
+                t.accent
+            } else {
+                t.sub
+            };
+            c.fill(17, 67, 12, 12, 6, if online > 0 { t.tint } else { t.line });
+            c.fill(20, 70, 6, 6, 3, dot);
+            if c.hover == Some(Mute) {
+                c.text(
+                    34,
+                    57,
+                    211,
+                    32,
+                    if self.muted > now() {
+                        "恢复提示音"
+                    } else {
+                        "静音 30 分钟"
+                    },
+                    12,
+                    false,
+                    t.accent,
+                );
+            } else {
+                c.text(34, 57, 211, 32, &title, 12, false, color);
+            }
+            if total > 0 {
+                if c.hover == Some(SortMenu) || self.sort_open {
+                    c.fill(263, 58, 84, 30, 9, t.bg)
+                }
+                c.glyph(266, 57, 18, 32, '\u{e8cb}', 12, t.sub);
+                c.text(
+                    288,
+                    57,
+                    41,
+                    32,
+                    if self.cfg.sort_by_name {
+                        "按名称"
+                    } else {
+                        "按状态"
+                    },
+                    12,
+                    false,
+                    t.sub,
+                );
+                c.glyph(
+                    328,
+                    57,
+                    13,
+                    32,
+                    if self.sort_open {
+                        '\u{e70e}'
+                    } else {
+                        '\u{e70d}'
+                    },
+                    10,
+                    t.sub,
+                );
+                c.hit(261, 56, 86, 34, SortMenu);
+            } else if !self.scanning {
+                c.button(260, 58, 86, 30, "发现设备", false, Scan);
+            }
+        } else {
+            let title = if c.hover == Some(Scan) {
+                "发现局域网设备".into()
+            } else if preview {
+                format!("{total} 台样机")
+            } else if self.scanning {
+                "正在发现设备…".into()
+            } else {
+                title
+            };
             #[cfg(feature = "pairing")]
             {
                 let hint = pair_hint(c.hover);
-                let preview = cfg!(any(
-                    feature = "lab",
-                    feature = "simulation",
-                    feature = "scan"
-                ));
-                let status = if preview {
-                    format!("{total} 台样机")
-                } else {
-                    title
-                };
-                let color = if hint.is_some() {
-                    t.accent
-                } else if alerts > 0 && !preview {
-                    t.red
-                } else {
-                    t.fg
-                };
-                c.text(20, 62, 264, 38, hint.unwrap_or(&status), 14, true, color);
+                c.text(
+                    19,
+                    54,
+                    242,
+                    32,
+                    hint.unwrap_or(&title),
+                    12,
+                    hint.is_some(),
+                    if hint.is_some() { t.accent } else { color },
+                );
                 c.pair_icons();
-                #[cfg(not(any(feature = "simulation", feature = "lab", feature = "scan")))]
-                c.icon(316, 17, '\u{e72c}', Scan);
             }
-        } else {
-            c.text(
-                20,
-                66,
-                268,
-                32,
-                &title,
-                14,
-                true,
-                if alerts > 0 || !self.error.is_empty() {
-                    t.red
-                } else {
-                    t.fg
-                },
-            );
-            if self.scanning {
-                c.right(275, 65, 108, 34, "正在发现…", 13, false, t.accent);
-            } else {
-                c.glyph(285, 66, 26, 32, '\u{e72c}', 13, t.accent);
-                c.text(314, 66, 74, 32, "发现设备", 13, true, t.accent);
-                c.hit(278, 63, 106, 38, Scan)
+            #[cfg(not(feature = "pairing"))]
+            c.text(19, 54, 305, 32, &title, 12, false, color);
+            if !preview && !self.scanning {
+                c.icon(276, 11, '\u{e72c}', Scan);
             }
         }
+        let paging = ids.len() > STEP;
+        let height = if paging { 83 } else { 94 };
+        let rows = ids.len().saturating_sub(self.offset).clamp(1, STEP) as i32;
+        c.card(
+            14,
+            95,
+            332,
+            if ids.is_empty() { 282 } else { height * rows },
+            15,
+        );
         if ids.is_empty() {
-            c.fill(165, 164, 74, 74, 22, t.tint);
-            c.glyph(165, 164, 74, 74, '\u{e749}', 31, t.accent);
+            c.fill(151, 132, 58, 58, 17, t.tint);
+            c.glyph(151, 132, 58, 58, '\u{e749}', 26, t.accent);
             c.center(
-                13,
-                255,
-                378,
-                34,
+                22,
+                204,
+                316,
+                30,
                 if self.scanning {
                     "正在查找拓竹打印机"
                 } else {
                     "还没有发现设备"
                 },
-                18,
+                15,
                 true,
                 t.fg,
             );
@@ -300,47 +362,88 @@ impl App {
             } else {
                 "请确认设备在线且电脑与打印机处于同一网段"
             };
-            c.center(12, 296, 380, 26, msg, 13, false, t.sub);
-            c.button(123, 345, 158, 38, "手动添加设备", true, Go(Edit(ADD)));
-        } else {
-            for (n, &i) in ids.iter().skip(self.offset).take(STEP).enumerate() {
-                let y = 110 + n as i32 * 111;
-                if i >= NEAR {
-                    self.near_row(c, y, i)
-                } else {
-                    self.device_row(c, y, i)
-                }
+            c.center(20, 240, 320, 25, msg, 12, false, t.sub);
+            c.button(111, 289, 138, 34, "手动添加设备", true, Go(Edit(ADD)));
+        }
+        for (n, &i) in ids.iter().skip(self.offset).take(STEP).enumerate() {
+            let y = 95 + n as i32 * height;
+            if n > 0 {
+                c.line(y)
+            }
+            let a = Go(if home && i < NEAR { Detail(i) } else { Edit(i) });
+            if c.hover == Some(a) {
+                c.fill(18, y + 4, 324, height - 8, 11, t.dim)
+            }
+            c.hit(15, y + 1, 330, height - 2, a);
+            if i >= NEAR {
+                let d = &self.near[i - NEAR];
+                c.text(28, y + 8, 226, 26, &d.name, 15, true, t.fg);
+                c.text(
+                    28,
+                    y + 34,
+                    228,
+                    21,
+                    &format!("{}  ·  {}", d.model, d.ip),
+                    12,
+                    false,
+                    t.sub,
+                );
+                c.text(
+                    28,
+                    y + 55,
+                    221,
+                    20,
+                    &format!("SN  ···· {}", &d.sn[d.sn.len() - 6..]),
+                    11,
+                    false,
+                    t.sub,
+                );
+                c.button(267, y + (height - 30) / 2, 63, 30, "配对", true, a);
+            } else if home {
+                self.home_row(c, i, y, height);
+            } else {
+                let d = &self.cfg.devices[i];
+                let m = &self.slots[i].monitor;
+                c.text(28, y + 8, 186, 26, &d.name, 15, true, t.fg);
+                c.right(
+                    216,
+                    y + 8,
+                    79,
+                    26,
+                    if preview { "模拟设备" } else { m.label() },
+                    12,
+                    true,
+                    if preview { t.accent } else { t.tone(m.rank()) },
+                );
+                c.glyph(302, y + 8, 30, 26, '\u{e70f}', 14, t.accent);
+                c.text(
+                    28,
+                    y + 34,
+                    304,
+                    21,
+                    &format!("{}   ·   {}", d.model, d.ip),
+                    12,
+                    false,
+                    t.sub,
+                );
+                c.text(
+                    28,
+                    y + 56,
+                    304,
+                    20,
+                    &format!("SN   {}", d.sn),
+                    11,
+                    false,
+                    t.sub,
+                );
             }
         }
-        if ids.len() > STEP {
-            self.pager(c, ids.len(), STEP)
-        } else if !ids.is_empty() {
-            let msg = if !self.near.is_empty() {
-                "在打印机的网络设置中查看 8 位访问码"
-            } else if self.muted > now() {
-                "提示音已暂时关闭，点击右上角恢复"
-            } else {
-                if cfg!(feature = "scan") {
-                    "仅虚构设备  ·  扫码后在电脑点一次允许"
-                } else if cfg!(feature = "simulation") {
-                    "虚构设备  ·  不接入网络，不保存配对"
-                } else if cfg!(feature = "lab") {
-                    "仅接收虚构设备  ·  退出后清空"
-                } else {
-                    "局域网只读监控   ·   关闭面板后继续运行"
-                }
-            };
-            c.center(14, 444, 376, 27, msg, 12, false, t.sub)
+        if paging {
+            self.pager(c, ids.len(), STEP);
         }
-        c.fill(0, 479, W, 1, 0, t.line);
-        if cfg!(any(
-            feature = "simulation",
-            feature = "lab",
-            feature = "scan"
-        )) && self.page == Devices
-        {
-            c.text(20, 485, 272, 39, "不连接打印机或摄像头", 13, true, t.fg);
-            c.button(290, 487, 94, 35, "退出", false, Exit);
+        if preview && !home {
+            c.text(20, 385, 212, 38, "不连接打印机或摄像头", 12, true, t.fg);
+            c.button(250, 387, 94, 33, "退出", false, Exit);
             return;
         }
         let links = if self.page == Home {
@@ -357,245 +460,175 @@ impl App {
             ]
         };
         for (n, (code, label, a)) in links.into_iter().enumerate() {
-            let x = n as i32 * 134 + 4;
+            let x = [13, 143, 274][n];
+            let w = [104, 100, 74][n];
+            let left = x + if n == 0 && home { 9 } else { 11 };
             if c.hover == Some(a) {
-                c.fill(x, 487, 128, 37, 8, t.dim)
+                c.fill(x, 387, w, 34, 9, t.bg)
             }
-            let left = x + if label.chars().count() > 2 { 19 } else { 32 };
-            c.glyph(left, 487, 24, 36, code, 15, t.sub);
-            c.text(left + 29, 486, 72, 37, label, 13, false, t.fg);
-            c.hit(x, 482, 128, 46, a)
+            c.glyph(left, 386, 19, 36, code, 14, t.sub);
+            c.text(left + 24, 386, w - 30, 36, label, 12, false, t.sub);
+            c.hit(x, 382, w, 44, a);
+        }
+        if home && self.sort_open {
+            // Swallow the first outside click, so it cannot also open a feed.
+            c.hits.clear();
+            c.hit(0, 0, W, H, SortMenu);
+            c.hit(313, 13, 32, 32, Hide);
+            c.card(229, 91, 117, 75, 12);
+            for (n, name) in ["按状态", "按名称"].iter().enumerate() {
+                let action = SortByName(n == 1);
+                let selected = self.cfg.sort_by_name == (n == 1);
+                let y = 96 + 33 * n as i32;
+                if c.hover == Some(action) {
+                    c.fill(234, y, 107, 32, 8, t.tint)
+                }
+                if selected {
+                    c.glyph(239, y, 21, 32, '\u{e73e}', 12, t.accent)
+                }
+                c.text(
+                    266,
+                    y,
+                    67,
+                    32,
+                    name,
+                    12,
+                    selected,
+                    if selected { t.accent } else { t.fg },
+                );
+                c.hit(234, y, 107, 32, action);
+            }
         }
     }
     fn pager(&self, c: &mut Canvas, len: usize, step: usize) {
+        let y = if matches!(self.page, Home | Devices) {
+            346
+        } else {
+            350
+        };
         c.center(
-            110,
-            440,
-            184,
+            104,
+            y,
+            152,
             32,
             &format!("{}  /  {}", self.offset / step + 1, len.div_ceil(step)),
-            13,
+            12,
             false,
             c.theme.sub,
         );
         if self.offset > 0 {
-            c.icon(118, 440, '\u{e76b}', Move(-1))
+            c.icon(100, y, '\u{e76b}', Move(-1))
         }
         if self.offset + step < len {
-            c.icon(254, 440, '\u{e76c}', Move(1))
+            c.icon(228, y, '\u{e76c}', Move(1))
         }
     }
-    fn near_row(&self, c: &mut Canvas, y: i32, i: usize) {
+    fn home_row(&self, c: &mut Canvas, i: usize, y: i32, h: i32) {
         let t = c.theme;
-        let d = &self.near[i - NEAR];
-        let a = Go(Edit(i));
-        c.line(y);
-        if c.hover == Some(a) {
-            c.fill(10, y + 4, 384, 103, 9, t.dim)
-        }
-        c.fill(20, y + 24, 54, 60, 10, t.tint);
-        c.glyph(20, y + 24, 54, 60, '\u{e749}', 25, t.accent);
-        c.text(90, y + 15, 205, 26, &d.name, 16, true, t.fg);
-        c.text(
-            90,
-            y + 43,
-            215,
-            23,
-            &format!("{}   ·   {}", d.model, d.ip),
-            13,
-            false,
-            t.sub,
-        );
-        c.text(
-            90,
-            y + 67,
-            208,
-            21,
-            &format!("SN  ···· {}", &d.sn[d.sn.len() - 6..]),
-            12,
-            false,
-            t.sub,
-        );
-        c.button(310, y + 36, 72, 34, "配对", true, a);
-        c.hit(10, y + 3, 384, 104, a)
-    }
-    fn device_row(&self, c: &mut Canvas, y: i32, i: usize) {
-        let d = &self.cfg.devices[i];
         let m = &self.slots[i].monitor;
         let r = &m.value;
-        let t = c.theme;
-        let preview = self.page == Devices
-            && cfg!(any(
-                feature = "simulation",
-                feature = "lab",
-                feature = "scan"
-            ));
-        let tone = if preview { t.accent } else { t.tone(m.rank()) };
-        let a = Go(if self.page == Devices {
-            Edit(i)
-        } else {
-            Detail(i)
-        });
-        c.line(y);
-        if c.hover == Some(a) {
-            c.fill(9, y + 4, 386, 103, 8, t.dim)
-        }
-        c.fill(21, y + 24, 9, 9, 5, tone);
-        let service = m.online() && !r.maintenance().is_empty() && self.page == Home;
-        c.text(
-            40,
-            y + 12,
-            if service { 158 } else { 218 },
-            31,
-            &d.name,
-            16,
-            true,
-            t.fg,
-        );
-        if service {
-            c.fill(201, y + 17, 58, 22, 6, t.dim);
-            c.center(
-                201,
-                y + 17,
-                58,
-                22,
-                &format!("保养 {}", r.maintenance().len()),
-                12,
-                true,
-                t.warn,
-            );
-        }
-        if preview {
-            c.fill(308, y + 13, 76, 27, 7, t.tint);
-            c.center(308, y + 13, 76, 27, "模拟设备", 12, true, t.accent)
-        } else {
-            c.right(261, y + 12, 80, 31, m.label(), 13, true, tone)
-        }
-        if self.page == Devices && !preview {
-            c.glyph(352, y + 12, 32, 32, '\u{e70f}', 13, t.sub);
-        }
-        if self.page == Devices || !m.online() || !r.active() && m.severity == 0 {
+        let tone = t.tone(m.rank());
+        let name = self.cfg.devices[i].name.trim();
+        let short = h < 90;
+        let top = y + if short { 7 } else { 11 };
+        let split = name
+            .strip_suffix('）')
+            .and_then(|s| s.rsplit_once('（'))
+            .or_else(|| name.strip_suffix(')').and_then(|s| s.rsplit_once('(')))
+            .filter(|(main, note)| !main.trim().is_empty() && !note.trim().is_empty());
+        if let Some((main, note)) = split
+            && let width = c.label_width(main.trim(), 15)
+            && width < 127
+        {
+            c.text(28, top, width + 3, 28, main.trim(), 15, true, t.fg);
             c.text(
-                21,
-                y + 43,
-                355,
-                24,
-                &format!("{}    ·    {}", d.model, d.ip),
-                13,
+                37 + width,
+                top,
+                171 - width,
+                28,
+                note.trim(),
+                12,
                 false,
                 t.sub,
             );
-            let msg = if self.page == Devices {
-                format!("SN   {}", d.sn)
-            } else if !m.online() {
+        } else {
+            c.text(28, top, 183, 28, name, 15, true, t.fg)
+        }
+        c.right(215, top, 75, 28, m.label(), 12, true, tone);
+        let cam = Go(Camera(i));
+        let hot = c.hover == Some(cam);
+        c.fill(301, top, 31, 28, 8, if hot { t.tint } else { t.dim });
+        c.glyph(301, top, 31, 28, '\u{e714}', 15, t.accent);
+        c.hit(296, top - 4, 41, 36, cam);
+        let active = m.online() && r.active();
+        let alert = m.severity > 0;
+        let mut width = 304;
+        let line = top + if short { 30 } else { 34 };
+        if active {
+            if let Some(n) = r.percent {
+                c.right(277, line, 55, 22, &format!("{n}%"), 12, true, t.fg);
+                width -= 59;
+                let bar = y + h - if short { 17 } else { 21 };
+                c.fill(28, bar, 304, 4, 2, t.line);
+                if n > 0 {
+                    c.progress(
+                        28,
+                        bar,
+                        (304 * n.min(100) as i32 / 100).max(4),
+                        alert.then_some(tone),
+                    )
+                }
+            }
+        } else if m.online() && !alert {
+            let count = r.maintenance().len();
+            if count > 0 {
+                c.glyph(244, line, 17, 22, '\u{e90f}', 13, t.warn);
+                c.right(
+                    262,
+                    line,
+                    70,
+                    22,
+                    &format!("{count} 项待保养"),
+                    12,
+                    false,
+                    t.warn,
+                );
+                width -= 94;
+                c.hit(240, line - 3, 96, 28, Go(Health(i)));
+            }
+        }
+        let (icon, desc) = if !m.online() {
+            (
+                '\u{e946}',
                 if m.reason.is_empty() {
                     "正在接收打印状态…".into()
                 } else {
                     m.reason.clone()
-                }
-            } else {
-                if service {
-                    format!("待保养 · {}", r.service_brief())
-                } else {
-                    format!("{}      热床 {}", r.live.left_right(), temp(r.bed))
-                }
-            };
-            c.text(
-                21,
-                y + 70,
-                362,
-                23,
-                &msg,
-                13,
-                false,
-                if !m.reason.is_empty() { t.warn } else { t.sub },
+                },
             )
+        } else if alert {
+            ('\u{e7ba}', drill::compact(m))
+        } else if active {
+            let end = eta(m);
+            ('\u{e823}', if end.is_empty() { r.phase() } else { end })
+        } else if !r.file.is_empty() && r.state != "IDLE" {
+            ('\u{e8a5}', r.file.clone())
         } else {
-            c.text(
-                21,
-                y + 40,
-                288,
-                23,
-                &format!(
-                    "{}  ·  {}",
-                    r.phase(),
-                    if r.file.is_empty() { &d.model } else { &r.file }
-                ),
-                13,
-                false,
-                t.sub,
-            );
-            c.right(
-                308,
-                y + 40,
-                75,
-                23,
-                &r.percent.map(|n| format!("{n}%")).unwrap_or_default(),
-                14,
-                true,
-                tone,
-            );
-            c.fill(21, y + 67, 362, 5, 3, t.line);
-            if let Some(n) = r.percent.filter(|n| *n > 0) {
-                c.fill(21, y + 67, (362 * n as i32 / 100).max(4), 5, 3, tone)
-            }
-            if m.severity > 0 {
-                c.text(21, y + 77, 362, 25, &drill::compact(m), 13, false, tone)
-            } else {
-                c.text(
-                    21,
-                    y + 77,
-                    206,
-                    25,
-                    &format!("剩余 {}", mins(r.minutes)),
-                    13,
-                    false,
-                    t.fg,
-                );
-                c.right(218, y + 77, 165, 25, &eta(m), 13, false, t.sub)
-            }
-        }
-        if !preview {
-            c.hit(10, y + 3, 384, 104, a);
-        }
-        if self.page == Home {
-            let cam = Go(Camera(i));
-            c.fill(
-                352,
-                y + 12,
-                32,
-                31,
-                8,
-                if c.hover == Some(cam) {
-                    t.accent
-                } else {
-                    t.tint
-                },
-            );
-            c.glyph(
-                352,
-                y + 12,
-                32,
-                31,
-                '\u{e714}',
-                16,
-                if c.hover == Some(cam) {
-                    0xffffff
-                } else {
-                    t.accent
-                },
-            );
-            c.hit(350, y + 9, 36, 37, cam);
-        }
+            ('\u{e749}', self.cfg.devices[i].model.clone())
+        };
+        let ink = if alert { tone } else { t.sub };
+        c.glyph(27, line, 16, 22, icon, 12, ink);
+        c.text(48, line, width - 20, 22, &desc, 12, false, ink);
     }
-
     fn camera_page(&self, c: &mut Canvas, i: usize) {
         let t = c.theme;
         let d = &self.cfg.devices[i];
         let m = &self.slots[i].monitor;
         let r = &m.value;
         let tone = t.tone(m.rank());
-        c.text(20, 59, 258, 36, &d.name, 18, true, t.fg);
+
+        c.card(14, 54, 332, 293, 15);
+        c.text(28, 58, 220, 32, &d.name, 15, true, t.fg);
         let view = self
             .video
             .as_ref()
@@ -607,46 +640,39 @@ impl App {
             Live(_) => ("实况中", t.accent),
             Error(_) => ("已断开", t.warn),
         };
-        c.fill(304, 73, 8, 8, 4, color);
-        c.text(320, 59, 65, 36, tag, 14, true, color);
-        c.fill(20, 99, 364, 236, 8, 0x12171b);
-        let mut retry = false;
+
+        c.fill(262, 71, 7, 7, 4, color);
+        c.right(272, 58, 60, 32, tag, 12, true, color);
+        let retry = matches!(&view, Error(_));
         match view {
-            Live(f) => wall::draw_frame(c, 20, 99, 364, 236, &f),
-            Connecting => {
-                c.glyph(20, 165, 364, 45, '\u{e714}', 28, 0xb6c7ce);
-                c.center(20, 215, 364, 28, "正在连接打印机相机…", 14, false, 0xe1e9ed);
-            }
-            Error(msg) => {
-                retry = true;
-                c.center(20, 157, 364, 32, "暂时无法查看画面", 16, true, 0xffffff);
-                c.wrap(55, 199, 294, 70, msg, 14, 0xc4cfd6);
+            Live(f) => wall::draw_frame(c, 20, 93, 320, 194, &f),
+            Connecting | Error(_) => {
+                c.fill(20, 93, 320, 194, 10, t.tint);
+                c.brand(159, 128, 42);
+                if let Error(msg) = view {
+                    c.center(24, 174, 312, 30, "暂时无法查看画面", 14, true, t.fg);
+                    c.wrap(43, 208, 274, 72, msg, 12, t.sub)
+                } else {
+                    c.center(24, 180, 312, 32, "正在连接打印机相机…", 13, false, t.accent)
+                }
             }
         }
-        c.text(20, 345, 96, 27, m.label(), 15, true, tone);
-        c.right(
-            118,
-            345,
-            265,
-            27,
-            &if m.online() && r.active() {
-                format!(
-                    "{}    {}",
-                    r.percent.map(|n| format!("{n}%")).unwrap_or_default(),
-                    eta(m)
-                )
-            } else {
-                d.model.clone()
-            },
-            14,
-            true,
-            t.fg,
-        );
+        c.text(28, 291, 74, 25, m.label(), 13, true, tone);
+        let info = if m.online() && r.active() {
+            format!(
+                "{}    {}",
+                r.percent.map(|n| format!("{n}%")).unwrap_or_default(),
+                eta(m)
+            )
+        } else {
+            d.model.clone()
+        };
+        c.right(104, 291, 228, 25, &info, 12, true, t.fg);
         c.text(
-            20,
-            375,
-            364,
-            25,
+            28,
+            316,
+            304,
+            23,
             if m.severity > 0 {
                 &m.detail
             } else if r.file.is_empty() || !m.online() {
@@ -654,18 +680,17 @@ impl App {
             } else {
                 &r.file
             },
-            13,
+            12,
             false,
             if m.severity > 0 { tone } else { t.sub },
         );
-        c.line(412);
         c.center(
             14,
-            425,
-            376,
-            27,
+            350,
+            332,
+            30,
             "仅在本页连接相机，离开后自动断开",
-            13,
+            12,
             false,
             t.sub,
         );
@@ -674,14 +699,14 @@ impl App {
         } else {
             "返回概览"
         };
+
         if retry {
-            c.button(20, 473, 177, 39, back, false, Back);
-            c.button(207, 473, 177, 39, "重新连接", true, Go(Camera(i)))
+            c.button(14, 385, 161, 33, back, false, Back);
+            c.button(185, 385, 161, 33, "重新连接", true, Go(Camera(i)))
         } else {
-            c.button(20, 473, 364, 39, back, true, Back)
+            c.button(14, 385, 332, 33, back, true, Back)
         }
     }
-
     fn detail(&self, c: &mut Canvas, i: usize) {
         let t = c.theme;
         let d = &self.cfg.devices[i];
@@ -689,23 +714,26 @@ impl App {
         let r = &m.value;
         let tone = t.tone(m.rank());
         let l = &r.live;
-        c.text(20, 59, 245, 34, &d.name, 18, true, t.fg);
-        c.right(265, 59, 119, 34, m.label(), 15, true, tone);
+
+        c.card(14, 53, 332, 201, 15);
+        c.text(28, 59, 217, 28, &d.name, 15, true, t.fg);
+        c.right(247, 59, 85, 28, m.label(), 13, true, tone);
         let update = m
             .last
             .map(|at| format!("{} 秒前更新", now().saturating_sub(at)))
             .unwrap_or_else(|| "尚未收到上报".into());
+
         c.text(
+            28,
+            86,
+            304,
             20,
-            94,
-            365,
-            24,
-            &format!("{}   ·   {}   ·   {update}", d.model, d.ip),
-            12,
+            &format!("{}  ·  {}  ·  {update}", d.model, d.ip),
+            11,
             false,
             t.sub,
         );
-        c.line(124);
+        c.line(111);
         let progress = if r.active() || r.state == "FINISH" || r.state == "FAILED" {
             format!(
                 "{}   ·   {}",
@@ -752,11 +780,11 @@ impl App {
             vals.push(("收到上报", format!("{} 条", m.reports)))
         }
         for (j, (k, v)) in vals.iter().enumerate() {
-            let y = 130 + j as i32 * 27;
-            c.text(20, y, 80, 26, k, 13, false, t.sub);
-            c.right(102, y, 282, 26, v, 13, false, t.fg)
+            let y = 115 + j as i32 * 22;
+            c.text(28, y, 68, 22, k, 12, false, t.sub);
+            c.right(98, y, 234, 22, v, 12, j == 5 && r.active(), t.fg);
         }
-        c.fill(20, 303, 364, 75, 9, t.dim);
+        c.card(14, 261, 332, 52, 12);
         let note = if !m.online() {
             if m.reason.is_empty() {
                 "正在接收打印状态…".into()
@@ -772,38 +800,48 @@ impl App {
         } else {
             "设备未上报故障".into()
         };
+
         c.wrap(
-            32,
-            315,
-            338,
-            54,
+            28,
+            269,
+            278,
+            38,
             &note,
-            13,
-            if m.severity > 0 { tone } else { t.fg },
+            12,
+            if m.severity > 0 { tone } else { t.sub },
         );
-        c.hit(20, 303, 364, 75, Go(Health(i)));
-        c.button(20, 389, 176, 34, "实时参数", false, Go(Metrics(i)));
+        c.glyph(311, 270, 20, 34, '\u{e76c}', 12, t.sub);
+        c.hit(14, 261, 332, 52, Go(Health(i)));
+        c.button(14, 321, 161, 29, "实时参数", false, Go(Metrics(i)));
         c.button(
-            208,
-            389,
-            176,
-            34,
+            185,
+            321,
+            161,
+            29,
             &format!("告警与保养  {}", r.messages().len()),
             m.severity > 0,
             Go(Health(i)),
         );
         if m.severity > 0 && !m.acknowledged {
-            c.button(20, 435, 176, 35, "知道了", true, Ack(i));
+            c.button(
+                14,
+                357,
+                if self.cfg.repeat { 161 } else { 332 },
+                29,
+                "知道了",
+                true,
+                Ack(i),
+            );
             if self.cfg.repeat {
-                c.button(208, 435, 176, 35, "5 分钟后提醒", false, Snooze(i))
+                c.button(185, 357, 161, 29, "5 分钟后提醒", false, Snooze(i))
             }
         } else if !m.online() {
-            c.button(20, 435, 364, 35, "重新连接", true, Retry(i))
+            c.button(14, 357, 332, 29, "重新连接", true, Retry(i))
         } else {
-            c.button(20, 435, 364, 35, "查看设备上报数值", false, Go(Fields(i)))
+            c.button(14, 357, 332, 29, "查看设备上报数值", false, Go(Fields(i)))
         }
-        c.button(20, 481, 177, 35, "查看实时画面", true, Go(Camera(i)));
-        c.button(207, 481, 177, 35, "编辑设备与访问码", false, Go(Edit(i)))
+        c.button(14, 393, 161, 29, "查看实时画面", true, Go(Camera(i)));
+        c.button(185, 393, 161, 29, "编辑设备与访问码", false, Go(Edit(i)))
     }
     pub fn metrics(&self, i: usize) -> Vec<(String, String)> {
         let m = &self.slots[i].monitor;
@@ -845,13 +883,15 @@ impl App {
         } else {
             self.metrics(i).into_iter().skip(start).take(9).collect()
         };
+
+        c.card(14, 53, 332, 295, 15);
         c.text(
-            20,
-            62,
-            364,
-            27,
+            28,
+            59,
+            304,
+            24,
             &format!(
-                "{}    ·    {}",
+                "{}  ·  {}",
                 self.cfg.devices[i].name,
                 if m.online() {
                     "实时上报"
@@ -859,39 +899,39 @@ impl App {
                     "离线 · 上次数据"
                 }
             ),
-            14,
+            13,
             true,
             t.fg,
         );
         c.text(
-            20,
-            91,
-            364,
+            28,
+            82,
+            304,
             20,
             if raw {
-                "设备原始参数，数值单位与编码由固件定义"
+                "原始参数的数值单位和编码由固件定义"
             } else {
-                "滚轮或箭头翻页，可查看每个 AMS 的温湿度和料槽"
+                "滚轮或箭头翻页，查看 AMS 温湿度和料槽"
             },
-            12,
+            11,
             false,
             t.sub,
         );
         for (n, (k, v)) in rows.iter().enumerate() {
-            let y = 117 + n as i32 * 35;
+            let y = 107 + n as i32 * 26;
             c.line(y);
-            let split = if raw { 260 } else { 158 };
-            c.text(20, y, split - 18, 34, k, 13, false, t.sub);
-            c.right(split, y, 384 - split, 34, v, 13, true, t.fg)
+            let split = if raw { 225 } else { 143 };
+            c.text(28, y, split - 33, 26, k, 12, false, t.sub);
+            c.right(split, y, 332 - split, 26, v, 12, true, t.fg);
         }
         if count > 9 {
             self.pager(c, count, 9)
         }
         c.button(
-            20,
-            478,
-            364,
-            36,
+            14,
+            385,
+            332,
+            33,
             if raw {
                 "查看实时参数"
             } else {
@@ -950,31 +990,32 @@ impl App {
                 self.slots[i].monitor.label()
             )
         };
-        c.text(20, 70, 364, 32, &title, 16, true, t.fg);
-        c.text(20, 109, 364, 28, head, 14, true, t.accent);
-        c.fill(20, 150, 364, 224, 9, t.dim);
-        c.wrap(34, 166, 336, 191, txt, 15, t.fg);
+
+        c.card(14, 53, 332, 266, 15);
+        c.text(28, 61, 304, 29, &title, 15, true, t.fg);
+        c.text(28, 92, 304, 23, head, 12, true, t.accent);
+        c.line(121);
+        c.wrap(28, 133, 304, 175, txt, 13, t.fg);
         if !log {
             c.text(
                 20,
-                384,
-                364,
+                322,
+                320,
                 25,
                 &self.slots[i].monitor.value.context(),
-                13,
+                12,
                 false,
                 t.sub,
             )
         }
         if rows.len() > 1 {
-            c.center(20, 411, 364, 23, "滚轮或箭头查看其他消息", 12, false, t.sub);
             self.pager(c, rows.len(), 1)
         }
         c.button(
-            20,
-            478,
-            364,
-            36,
+            14,
+            385,
+            332,
+            33,
             if log {
                 "返回事件记录"
             } else {
@@ -986,13 +1027,15 @@ impl App {
     }
     fn edit_form(&self, c: &mut Canvas, i: usize) {
         let t = c.theme;
+
+        c.card(14, 53, 332, 270, 15);
         c.text(
-            21,
-            63,
-            364,
             28,
+            58,
+            304,
+            22,
             "只读取打印状态，不更改打印机网络模式",
-            13,
+            11,
             false,
             t.sub,
         );
@@ -1010,78 +1053,84 @@ impl App {
         .enumerate()
         {
             let y = panel::FIELD_TOP + panel::SPACING * n as i32;
-            c.text(21, y - 30, 364, 26, title, 13, true, t.fg);
-            c.fill(20, y - 3, 364, 39, 7, t.dim);
+
+            c.text(28, y - 25, 304, 22, title, 12, true, t.fg);
+            c.fill(27, y - 1, 306, 31, 8, t.dim);
         }
-        c.text(
-            21,
-            386,
-            362,
-            30,
+        c.center(
+            14,
+            326,
+            332,
+            24,
             if self.error.is_empty() {
                 "访问码仅在此 Windows 账户下加密保存"
             } else {
                 &self.error
             },
-            13,
+            12,
             false,
             if self.error.is_empty() { t.sub } else { t.red },
         );
-        c.button(20, 428, 364, 41, "保存并连接", true, Save);
+        c.button(14, 355, 332, 33, "保存并连接", true, Save);
         if i < NEAR {
             c.center(
-                20,
-                475,
-                364,
-                40,
+                14,
+                391,
+                332,
+                34,
                 if self.asking {
                     "确认从本机移除此设备？再次点击确认"
                 } else {
                     "从本机移除"
                 },
-                13,
+                12,
                 false,
                 t.red,
             );
-            c.hit(20, 475, 364, 40, Remove)
+            c.hit(14, 391, 332, 34, Remove);
         }
     }
     fn options(&self, c: &mut Canvas) {
         let t = c.theme;
+        c.card(14, 54, 332, 270, 15);
         for (i, (title, hint)) in [
             ("开机自动启动", "登录 Windows 后静默驻留托盘"),
             ("通知提示音", "使用 Windows 系统通知声音"),
             ("打印完成提醒", "仅在监控到任务正常结束时通知"),
             ("重复提醒", "问题持续 5 分钟后再次提示，直到确认"),
-            ("轻量提醒", "托盘收起时显示 8 秒小窗，关闭后使用系统通知"),
+            ("轻量提醒", "显示 8 秒小窗，关闭此项后改用系统通知"),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = 69 + i as i32 * 66;
+            let y = 54 + i as i32 * 54;
             let on = self.option(i);
-            c.line(y);
-            c.text(20, y + 6, 289, 28, title, 14, true, t.fg);
-            c.text(20, y + 33, 304, 24, hint, 12, false, t.sub);
+            if i > 0 {
+                c.line(y)
+            }
+            if c.hover == Some(Switch(i)) {
+                c.fill(19, y + 3, 322, 48, 9, t.dim)
+            }
+            c.text(28, y + 6, 248, 23, title, 13, true, t.fg);
+            c.text(28, y + 28, 257, 19, hint, 11, false, t.sub);
             c.fill(
-                337,
-                y + 21,
-                44,
-                24,
-                12,
-                if on { 0x00855c } else { 0x919ca3 },
+                294,
+                y + 17,
+                38,
+                21,
+                11,
+                if on { 0x0aab84 } else { 0x909da5 },
             );
-            c.fill(if on { 360 } else { 340 }, y + 24, 18, 18, 9, 0xffffff);
-            c.hit(16, y, 372, 64, Switch(i))
+            c.fill(if on { 313 } else { 296 }, y + 19, 17, 17, 9, 0xffffff);
+            c.hit(15, y, 330, 54, Switch(i));
         }
-        c.text(20, 398, 365, 31, &self.error, 12, false, t.sub);
-        c.button(20, 433, 105, 39, "测试通知", true, Test);
-        c.button(270, 433, 114, 39, "诊断日志", false, Go(Diagnostics));
+        c.center(14, 325, 332, 19, &self.error, 11, false, t.red);
+        c.button(14, 345, 99, 32, "测试通知", true, Test);
         c.button(
-            134,
-            433,
-            127,
-            39,
+            121,
+            345,
+            118,
+            32,
             if self.muted > now() {
                 "恢复提示音"
             } else {
@@ -1090,27 +1139,28 @@ impl App {
             false,
             Mute,
         );
+        c.button(247, 345, 99, 32, "诊断日志", false, Go(Diagnostics));
         c.center(
-            20,
-            478,
-            364,
-            21,
+            14,
+            384,
+            332,
+            19,
             concat!(
                 "竹哨 ",
                 env!("CARGO_PKG_VERSION"),
                 "   ·   Windows 11 x64   ·   MIT 许可"
             ),
-            12,
+            11,
             false,
             t.sub,
         );
         c.center(
-            20,
-            500,
-            364,
-            21,
+            14,
+            402,
+            332,
+            19,
             env!("BAMBUWATCH_COPYRIGHT"),
-            12,
+            11,
             false,
             t.sub,
         );
@@ -1118,51 +1168,53 @@ impl App {
     fn diagnostics_page(&self, c: &mut Canvas) {
         let t = c.theme;
         let count = self.report.len();
-        c.button(282, 16, 60, 31, "刷新", false, Go(Diagnostics));
-        c.fill(20, 62, 364, 55, 8, t.tint);
+
+        c.button(246, 13, 58, 28, "刷新", false, Go(Diagnostics));
+        c.card(14, 53, 332, 268, 15);
         c.text(
-            31,
-            66,
-            345,
-            24,
-            &format!(
-                "Windows {}   ·   本机保留最近 100 条",
-                env!("CARGO_PKG_VERSION")
+            28,
+            59,
+            304,
+            21,
+            concat!(
+                "Windows ",
+                env!("CARGO_PKG_VERSION"),
+                "   ·   本机保留最近 100 条"
             ),
-            13,
+            12,
             true,
             t.accent,
         );
         c.text(
-            31,
-            90,
-            345,
-            22,
+            28,
+            79,
+            304,
+            18,
             if self.memory_only {
                 "写入失败，当前记录仅在内存中"
             } else {
                 "只记时间、版本和事件类别，不自动发送。"
             },
-            12,
+            11,
             false,
             t.sub,
         );
         if count == 0 {
-            c.center(20, 224, 364, 44, "暂无诊断记录", 16, true, t.fg);
+            c.center(28, 166, 304, 32, "暂无诊断记录", 14, true, t.sub)
         }
-        for (index, row) in self
+        for (i, row) in self
             .report
             .iter()
             .skip(self.offset)
             .take(diagnostics::PER_PAGE)
             .enumerate()
         {
-            let y = 124 + index as i32 * 47;
+            let y = 101 + i as i32 * 36;
             let (id, description) = row.code.label();
-            c.text(21, y, 212, 20, &row.time(), 12, false, t.sub);
-            c.right(240, y, 143, 20, id, 12, true, t.accent);
-            c.text(21, y + 20, 363, 23, description, 13, true, t.fg);
-            c.line(y + 45);
+            c.line(y);
+            c.text(28, y + 1, 173, 17, &row.time(), 11, false, t.sub);
+            c.right(202, y + 1, 130, 17, id, 11, true, t.accent);
+            c.text(28, y + 17, 304, 18, description, 12, false, t.fg);
         }
         if count > diagnostics::PER_PAGE {
             self.pager(c, count, diagnostics::PER_PAGE)
@@ -1174,54 +1226,63 @@ impl App {
         } else {
             &self.error
         };
+
         c.center(
-            10,
-            410,
-            384,
-            28,
+            14,
+            324,
+            332,
+            24,
             note,
-            12,
+            11,
             false,
             if self.asking { t.warn } else { t.sub },
         );
         if self.asking {
-            c.button(20, 478, 173, 36, "取消", false, Go(Diagnostics));
-            c.button(205, 478, 179, 36, "确认清空", true, ClearDiagnostics);
+            c.button(14, 385, 161, 33, "取消", false, Go(Diagnostics));
+            c.button(185, 385, 161, 33, "确认清空", true, ClearDiagnostics);
         } else if count == 0 {
-            c.button(20, 478, 364, 36, "返回", false, Back)
+            c.button(14, 385, 332, 33, "返回", false, Back)
         } else {
-            c.button(20, 478, 119, 36, "清空日志", false, ClearDiagnostics);
-            c.button(151, 478, 233, 36, "复制诊断日志", true, CopyDiagnostics);
+            c.button(14, 385, 110, 33, "清空日志", false, ClearDiagnostics);
+            c.button(134, 385, 212, 33, "复制诊断日志", true, CopyDiagnostics);
         }
     }
     fn events(&self, c: &mut Canvas) {
         let t = c.theme;
-        c.button(236, 16, 106, 31, "诊断日志", false, Go(Diagnostics));
+        c.button(220, 13, 85, 28, "诊断日志", false, Go(Diagnostics));
+        c.card(14, 53, 332, 296, 15);
         if self.history.is_empty() {
+            c.glyph(28, 151, 304, 44, '\u{e81c}', 27, t.accent);
             c.center(
-                20,
-                228,
-                364,
-                46,
+                28,
+                200,
+                304,
+                26,
                 "接入打印机后，关键事件会显示在这里",
-                14,
+                12,
                 false,
                 t.sub,
-            )
+            );
         }
         for (n, s) in self.history.iter().skip(self.offset).take(8).enumerate() {
-            let y = 68 + n as i32 * 46;
-            c.line(y);
+            let y = 57 + n as i32 * 36;
+            let action = Go(Record(n + self.offset));
+            if n > 0 {
+                c.line(y)
+            }
+            if c.hover == Some(action) {
+                c.fill(19, y + 1, 322, 34, 8, t.dim)
+            }
             let (time, msg) = s.split_once("  ").unwrap_or(("", s));
-            c.text(20, y + 3, 364, 18, time, 11, false, t.sub);
-            c.text(20, y + 20, 340, 24, msg, 13, false, t.fg);
-            c.glyph(360, y + 10, 18, 30, '\u{e76c}', 12, t.sub);
-            c.hit(18, y, 366, 45, Go(Record(n + self.offset)))
+            c.text(28, y + 1, 274, 16, time, 11, false, t.sub);
+            c.text(28, y + 16, 274, 19, msg, 12, false, t.fg);
+            c.glyph(312, y, 20, 36, '\u{e76c}', 11, t.sub);
+            c.hit(16, y, 328, 36, action)
         }
         if self.history.len() > 8 {
             self.pager(c, self.history.len(), 8)
         }
-        c.button(20, 478, 364, 36, "返回概览", false, Go(Home))
+        c.button(14, 385, 332, 33, "返回概览", false, Go(Home))
     }
 }
 fn pages(items: Vec<(String, String)>) -> Vec<(String, String)> {

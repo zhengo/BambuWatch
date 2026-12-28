@@ -1,12 +1,13 @@
 use super::*;
-pub const W: i32 = 404;
-pub const H: i32 = 532;
+pub const W: i32 = 360;
+pub const H: i32 = 432;
 pub type Color = u32;
 pub fn bgr(c: Color) -> u32 {
     (c & 255) << 16 | (c & 0xff00) | c >> 16
 }
 #[derive(Clone, Copy)]
 pub struct Theme {
+    pub backdrop: Color,
     pub bg: Color,
     pub fg: Color,
     pub sub: Color,
@@ -22,28 +23,30 @@ impl Theme {
     pub fn get(dark: bool) -> Self {
         if dark {
             Self {
-                bg: 0x1d2125,
+                backdrop: 0x212931,
+                bg: 0x303942,
                 fg: 0xf5f7f8,
                 sub: 0xaebbc4,
-                line: 0x343b41,
-                tint: 0x173e36,
+                line: 0x414c55,
+                tint: 0x234d47,
                 accent: 0x57d7a3,
                 warn: 0xffbd54,
                 red: 0xff8980,
-                dim: 0x292f35,
+                dim: 0x3c4751,
                 blue: 0x7cb4ff,
             }
         } else {
             Self {
+                backdrop: 0xf5f8f9,
                 bg: 0xffffff,
-                fg: 0x142327,
-                sub: 0x5b6c73,
-                line: 0xe2e8e8,
-                tint: 0xe3f6ed,
-                accent: 0x007856,
+                fg: 0x19222c,
+                sub: 0x5c6874,
+                line: 0xe4eaed,
+                tint: 0xdef4ee,
+                accent: 0x007963,
                 warn: 0xb06504,
                 red: 0xc23f38,
-                dim: 0xf3f6f7,
+                dim: 0xeff4f4,
                 blue: 0x2966b4,
             }
         }
@@ -89,6 +92,7 @@ pub struct Canvas {
     pub dc: HDC,
     pub dpi: i32,
     pub theme: Theme,
+    pub pairing_layout: bool,
     pub hits: Vec<(RECT, Action)>,
     pub hover: Option<Action>,
     fonts: std::collections::HashMap<(i32, bool, bool), HFONT>,
@@ -111,6 +115,7 @@ impl Canvas {
             dc,
             dpi,
             theme,
+            pairing_layout: false,
             hits: vec![],
             hover,
             fonts: Default::default(),
@@ -119,7 +124,19 @@ impl Canvas {
     pub fn p(&self, v: i32) -> i32 {
         scaled(v, self.dpi)
     }
-    fn rect(&self, x: i32, y: i32, w: i32, h: i32) -> RECT {
+    // Pairing pages use the same design grid for all transfer directions.
+    // Map edges once at display DPI, shared by drawing and pointer hit tests.
+    pub fn rect(&self, x: i32, y: i32, w: i32, h: i32) -> RECT {
+        if self.pairing_layout {
+            let px = |v: i32| ((12 * 404 + v * 336) * self.dpi + 48 * 404) / (96 * 404);
+            let py = |v: i32| ((6 * 532 + v * 422) * self.dpi + 48 * 532) / (96 * 532);
+            return RECT {
+                left: px(x),
+                top: py(y),
+                right: px(x + w),
+                bottom: py(y + h),
+            };
+        }
         RECT {
             left: self.p(x),
             top: self.p(y),
@@ -168,7 +185,11 @@ impl Canvas {
         glyph: bool,
     ) {
         unsafe {
-            let px = self.p(size);
+            let px = self.p(if self.pairing_layout {
+                ((size * 5 + 3) / 6).max(11)
+            } else {
+                size
+            });
             let f = self
                 .fonts
                 .entry((px, bold, glyph))
@@ -278,6 +299,74 @@ impl Canvas {
             true,
         )
     }
+    pub fn card(&self, x: i32, y: i32, w: i32, h: i32, r: i32) {
+        self.fill(x, y, w, h, r, self.theme.line);
+        self.fill(x + 1, y + 1, w - 2, h - 2, r - 1, self.theme.bg);
+    }
+    pub fn progress(&self, x: i32, y: i32, width: i32, alert: Option<Color>) {
+        if let Some(tone) = alert {
+            self.fill(x, y, width, 4, 2, tone);
+            return;
+        }
+        self.fill(x, y, width, 4, 2, 0x059c82);
+        if width <= 5 {
+            return;
+        }
+        let area = self.rect(x + 2, y, width - 4, 4);
+        let stops = [
+            TRIVERTEX {
+                x: area.left,
+                y: area.top,
+                Red: 0x0500,
+                Green: 0x9c00,
+                Blue: 0x8200,
+                Alpha: 0,
+            },
+            TRIVERTEX {
+                x: area.right,
+                y: area.bottom,
+                Red: 0x2000,
+                Green: 0xc000,
+                Blue: 0xa100,
+                Alpha: 0,
+            },
+        ];
+        let span = GRADIENT_RECT {
+            UpperLeft: 0,
+            LowerRight: 1,
+        };
+        self.fill(x + width - 4, y, 4, 4, 2, 0x20c0a1);
+        unsafe {
+            GdiGradientFill(
+                self.dc,
+                stops.as_ptr(),
+                2,
+                (&raw const span).cast(),
+                1,
+                GRADIENT_FILL_RECT_H,
+            );
+        }
+    }
+    pub fn label_width(&mut self, name: &str, size: i32) -> i32 {
+        unsafe {
+            let px = self.p(size);
+            let f = *self
+                .fonts
+                .entry((px, true, false))
+                .or_insert_with(|| font(px, true, false));
+            let old = SelectObject(self.dc, f);
+            let mut rect = RECT::default();
+            DrawTextW(
+                self.dc,
+                wide(name).as_ptr(),
+                -1,
+                &mut rect,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            );
+            SelectObject(self.dc, old);
+            ((rect.right - rect.left) * 96 + self.dpi - 1) / self.dpi
+        }
+    }
     pub fn icon(&mut self, x: i32, y: i32, code: char, a: Action) {
         if self.hover == Some(a) {
             self.fill(x, y, 32, 32, 7, self.theme.dim)
@@ -293,13 +382,15 @@ impl Canvas {
             y,
             w,
             h,
-            7,
+            9,
             if primary {
-                if hover { 0x006a4b } else { 0x00855c }
+                if hover { 0x006a4b } else { 0x00836b }
             } else if hover {
                 t.tint
-            } else {
+            } else if self.pairing_layout {
                 t.dim
+            } else {
+                t.bg
             },
         );
         self.center(
@@ -308,7 +399,7 @@ impl Canvas {
             w,
             h,
             s,
-            13,
+            if self.pairing_layout { 14 } else { 12 },
             true,
             if primary { 0xffffff } else { t.fg },
         );
@@ -317,19 +408,19 @@ impl Canvas {
     #[cfg(feature = "pairing")]
     pub fn pair_icons(&mut self) {
         let t = self.theme;
-        for (x, page) in [(296, ToPhone), (344, FromPhone)] {
+        for (x, page) in [(266, ToPhone), (309, FromPhone)] {
             let a = Go(page);
             let (bg, ink) = if self.hover == Some(a) {
                 (t.accent, t.bg)
             } else {
                 (t.tint, t.accent)
             };
-            self.fill(x, 62, 40, 38, 9, bg);
-            self.hit(x, 62, 40, 38, a);
+            self.fill(x, 54, 36, 32, 9, bg);
+            self.hit(x, 54, 36, 32, a);
             if page == ToPhone {
                 // Three finder patterns and a short data motif, not a scannable code.
-                let l = x + 9;
-                let y = 70;
+                let l = x + 7;
+                let y = 59;
                 for (dx, dy) in [(0, 0), (12, 0), (0, 12)] {
                     self.fill(l + dx, y + dy, 9, 9, 0, ink);
                     self.fill(l + dx + 2, y + dy + 2, 5, 5, 0, bg);
@@ -351,7 +442,8 @@ impl Canvas {
                     feature = "scan"
                 )) {
                     // Inbound arrow landing in the desktop tray.
-                    let y = 62;
+                    let x = x - 2;
+                    let y = 51;
                     self.fill(x + 19, y + 8, 2, 14, 0, ink);
                     for d in 0..7 {
                         self.fill(x + 18 - d, y + 20 - d, 2, 2, 0, ink);
@@ -366,7 +458,7 @@ impl Canvas {
                 for row in 0..4 {
                     for col in 0..3 {
                         if row < 3 || col == 1 {
-                            self.fill(x + 11 + col * 7, 70 + row * 6, 4, 4, 2, ink);
+                            self.fill(x + 9 + col * 7, 59 + row * 6, 4, 4, 2, ink);
                         }
                     }
                 }
@@ -374,10 +466,17 @@ impl Canvas {
         }
     }
     pub fn line(&self, y: i32) {
-        self.fill(20, y, W - 40, 1, 0, self.theme.line)
+        if self.pairing_layout {
+            self.fill(20, y, 364, 1, 0, self.theme.line)
+        } else {
+            self.fill(28, y, W - 56, 1, 0, self.theme.line)
+        }
     }
     pub fn logo(&self, x: i32, y: i32) {
-        let side = self.p(32);
+        self.brand(x, y, 32)
+    }
+    pub fn brand(&self, x: i32, y: i32, size: i32) {
+        let side = self.p(size);
         unsafe {
             DrawIconEx(
                 self.dc,

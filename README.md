@@ -1,18 +1,32 @@
 # 竹哨 BambuWatch
 
-在 Windows 11 托盘里同时看多台拓竹打印机的状态、进度和预计完成时间。异常时弹出小窗，需要看现场时再打开相机。适合在同一局域网管理多台设备的工作室和团队，重点支持 H2D Pro。
+一台电脑，同时看多台拓竹 3D 打印机。把鼠标移到 Windows 托盘图标上，就能看到哪台快完成、哪台需要处理。需要看现场时，再打开单路相机或平铺全部画面。
 
-**[下载 Windows 11 x64 免安装版 · 1.6.4](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)　[版本记录](CHANGELOG.md)
+**目前仅拓竹 H2D Pro 经过实机验证。** 其他拓竹机型尚未验证，暂不支持其他品牌。竹哨是独立开源项目，与拓竹官方无隶属关系。
 
-免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [其他平台进展](#其他平台进展)
+**[下载 Windows 11 x64 免安装版 · 1.6.6](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6)　[版本记录](CHANGELOG.md)
 
-[![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/home.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/home.webp)
+免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [机型兼容性](#机型兼容性) · [其他平台进展](#其他平台进展)
 
-图片打不开时，可查看[概览](docs/home.webp)、[全部监控](docs/grid.webp)、[扫码配对](docs/scan.webp)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
+[![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@248b16c19caf96689131bd239ef65a3c8d76f0da/docs/overview-166.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/overview-166.png)
 
-## 1.6.4 更新
+图片打不开时，可查看[概览](docs/overview-166.png)、[全部监控](docs/wall-166.png)、[扫码配对](docs/pair-166.png)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
 
-多路视频优先使用 GPU 硬件解码，复用视频缓存，不支持硬解时自动切换到软件解码。画面默认等比铺满，放大后可在底部控制栏选择「显示完整」。
+## 机型兼容性
+
+| 打印机 | 状态与提醒 | 摄像头 |
+| --- | --- | --- |
+| 拓竹 H2D Pro | 已实测多机监控、进度和提醒 | 已实测单路、平铺和全屏 |
+| 其他拓竹机型，包括 H2D、X1、P1、A1 等 | 未实测。部分机型可能提供相同的局域网上报接口 | 未实测。仅提供其他视频协议的设备无法显示画面 |
+| 其他品牌 | 暂不支持 | 暂不支持 |
+
+自动发现、状态订阅和视频是三项独立能力。**发现了打印机，不代表能读取状态。能看进度，也不保证能看视频。** 实际表现还取决于固件、网络模式和访问权限。[查看连接原理、适配范围和反馈方式](docs/compatibility.md)
+
+## Windows 1.6.6 更新
+
+- 概览改为紧凑面板，直接显示进度、预计完成时间和异常摘要。点击在线数量右侧的排序菜单可切换「按状态」或「按名称」。
+- 设备管理、详情、设置和事件记录采用统一的浅色与深色布局。重新发现设备请点「设备管理」右上角的刷新图标。
+- 手机发给电脑时，电脑生成接收码即允许一次导入。扫码后只需在手机确认发送。电脑发给手机仍由电脑点击「允许」。
 
 ## 第一次使用
 
@@ -36,18 +50,18 @@
 
 点设备右侧的相机只连接这一台。点首页「全部监控」会平铺所有已配对设备，按屏幕比例和设备数自动调整行列。每一路可单独重试。点击画面全屏，移动鼠标唤出底部控制栏。用中间的箭头或键盘左右键切换设备，点右下角的退出全屏图标或按 Esc 返回平铺，再按一次 Esc 回首页。
 
-[![全部监控操作示意，单路点按放大，暂时无法显示画面时可单独重试](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/grid.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/grid.webp)
+[![全部监控操作示意，单路点按放大，画面连接失败时可单独重试](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@248b16c19caf96689131bd239ef65a3c8d76f0da/docs/wall-166.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/wall-166.png)
 
-图中「返回平铺」表示退出全屏，1.6.4 的入口在右下角。全屏与平铺复用连接。退出监控后断开视频，状态订阅继续运行。相机仅按需连接，不录像、不上传画面。多人同时查看同一台打印机时，固件可能限制并发。
+视频优先使用 GPU 硬件解码，无法使用时回退到软件解码。画面默认等比铺满，全屏时可点「显示完整」。全屏与平铺复用连接。退出监控后断开视频，状态订阅继续运行。相机仅按需连接，不录像、不上传画面。多人同时查看同一台打印机时，固件可能限制并发。
 
 ## 与 iPhone 双向扫码
 
 电脑「设备管理」有两个入口。两种方向都由电脑出码，手机扫码。
 
 - **电脑发给手机**　点左侧二维码，勾选设备并生成扫码邀请。手机点「＋」扫码，核对两端标识，电脑点「允许」。
-- **手机发给电脑**　点右侧向下箭头「从手机接收」，生成接收码。手机点「＋」→「发送到电脑」，选择设备后扫码，在手机确认发送。旧版电脑若弹出请求，请先点「允许接收」。
+- **手机发给电脑**　点右侧向下箭头「从手机接收」，生成一次性接收码，只让自己的手机扫描。在手机点「发送到电脑」，选择设备、扫码并确认发送。
 
-[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@da09fe986b5e0a406636ed22f9c74ca312683b6b/docs/scan.webp)](https://github.com/zhengo/BambuWatch/blob/main/docs/scan.webp)
+[![示意图，电脑左侧图标发送，右侧图标接收，两个方向均由手机扫码](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@248b16c19caf96689131bd239ef65a3c8d76f0da/docs/pair-166.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/pair-166.png)
 
 在线邀请限同一私有子网，有效 2 分钟，每批 1 至 16 台。访问码随所选设备加密传输。相同序列号保留已有记录，地址冲突时整批取消。手机无法直连电脑时，电脑还可选「离线加密码」，每批最多 3 台，手机扫码后输入另行显示的临时口令。详见[扫码说明](docs/PD3.md)。
 
@@ -59,7 +73,7 @@ macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中�
 
 ## 使用边界和故障排查
 
-竹哨只读订阅打印机状态，不发送打印控制命令，不切换网络模式或绑定云账号。提醒依赖设备上报，电脑休眠或程序退出时无法提醒。其他机型或固件对局域网功能的支持可能不同。
+竹哨只读订阅打印机状态，不发送打印控制命令，不切换网络模式或绑定云账号。提醒依赖设备上报，电脑休眠或程序退出时无法提醒。
 
 - 发现不到设备时，检查局域网隔离与 UDP 1990、2021。状态与视频分别使用 TCP 8883、322。Windows N 版可能需要媒体功能包。不要把相机或打印机端口暴露到公网。
 - 扫码失败时，检查本地网络权限、两端时钟和实际局域网路由。可从两端复制诊断记录核对失败阶段。请勿分享邀请、口令或访问码。

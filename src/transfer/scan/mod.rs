@@ -88,6 +88,8 @@ enum Update {
 enum Input {
     #[cfg(any(test, feature = "scan"))]
     Scan,
+    #[cfg(not(feature = "scan"))]
+    ReceiverReady,
     Allow,
     Reject,
 }

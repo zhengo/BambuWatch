@@ -1,4 +1,4 @@
-//! PD3 waits for desktop approval. Offline PD2 requires a separate export confirmation.
+//! PD3 exports wait for desktop approval. For imports the user authorizes one foreground invitation.
 use super::*;
 use crate::transfer::pd2;
 use crate::{
@@ -288,9 +288,16 @@ impl Panel {
                 self.identity = who;
                 self.incoming = count;
                 self.pressed = None;
-                self.transition_until = Some(Instant::now() + Duration::from_millis(350));
-                self.step = Step::Confirm;
-                record_diag(Diag::Pending);
+                // Only this foreground receive invitation may signal readiness.
+                // The sender still has to confirm before sending a grant.
+                if let Err(e) = j.gate.check() {
+                    self.fail(e)
+                } else if j.commands.send(Input::ReceiverReady).is_err() {
+                    self.fail(Error::Disconnected)
+                } else {
+                    self.step = Step::Sending;
+                    record_diag(Diag::WaitingGrant);
+                }
             }
             Ok(Update::Prepared(batch, reply))
                 if self.receiving && self.step == Step::Sending && self.result.is_none() =>
@@ -478,10 +485,7 @@ impl App {
         }
         let p = &mut self.transfer;
         p.pressed = None;
-        if p.receiving
-            && (!matches!(a, Build | Mode | Allow | Reject | Restart)
-                || (a == Allow && p.transition_until.is_some_and(|t| Instant::now() < t)))
-        {
+        if p.receiving && !matches!(a, Build | Mode | Restart) {
             return;
         }
         if matches!(
@@ -578,7 +582,7 @@ impl App {
                     }
                 }
             }
-            Allow | Reject if p.step == Step::Confirm => {
+            Allow | Reject if !p.receiving && p.step == Step::Confirm => {
                 if let Some(j) = &p.job {
                     if j.gate.check().is_err() {
                         p.fail(Error::Expired)
@@ -593,9 +597,7 @@ impl App {
                     {
                         p.fail(Error::Disconnected)
                     } else {
-                        record_diag(if a == Allow && p.receiving {
-                            Diag::WaitingGrant
-                        } else if a == Allow {
+                        record_diag(if a == Allow {
                             Diag::Allow
                         } else {
                             Diag::Refused
@@ -640,9 +642,9 @@ impl App {
             );
             c.fill(20, 166, 364, 157, 12, t.tint);
             for (i, (title, detail)) in [
-                ("在手机选择设备", "打开「发送到电脑」，扫码连接。"),
-                ("核对两端标识", "一致后在电脑点「允许接收」。"),
-                ("在手机确认发送", "设备资料和访问码将加密传输。"),
+                ("在手机选择设备", "打开「发送到电脑」，选好后点「下一步」。"),
+                ("用手机扫码", "只让自己的手机扫描本次接收码。"),
+                ("在手机确认发送", "电脑会自动导入，已有设备不覆盖。"),
             ]
             .iter()
             .enumerate()
@@ -662,7 +664,7 @@ impl App {
                 401,
                 388,
                 30,
-                "生成后在所选网卡等待 2 分钟，退出即取消。",
+                "生成即允许一次导入，2 分钟有效，退出即取消。",
                 13,
                 false,
                 t.sub,
@@ -960,7 +962,7 @@ impl App {
                     388,
                     35,
                     if receiving {
-                        "用手机「发送到电脑」扫码，请勿转发。"
+                        "仅限本人扫码。手机确认发送后将自动导入。"
                     } else {
                         "用手机竹哨「扫描配对二维码」扫码，请勿转发。"
                     },
@@ -977,12 +979,27 @@ impl App {
             }
             Step::Sending => {
                 if receiving {
-                    c.center(20, 130, 364, 44, "请在手机确认发送", 19, true, t.fg);
+                    c.fill(171, 101, 62, 62, 31, t.tint);
+                    c.glyph(171, 101, 62, 62, '\u{e8ea}', 28, t.accent);
                     c.center(
                         20,
-                        184,
+                        179,
                         364,
-                        32,
+                        40,
+                        if p.result.is_some() {
+                            "已完成导入"
+                        } else {
+                            "请在手机上确认发送"
+                        },
+                        19,
+                        true,
+                        t.fg,
+                    );
+                    c.center(
+                        20,
+                        226,
+                        364,
+                        29,
                         &format!("{count} 台打印机   ·   剩余 {left} 秒"),
                         14,
                         false,
@@ -990,21 +1007,22 @@ impl App {
                     );
                     c.center(
                         20,
-                        230,
+                        273,
                         364,
-                        40,
-                        &format!("{}  {}", &p.identity[..4], &p.identity[4..]),
-                        23,
-                        true,
-                        t.accent,
+                        32,
+                        "电脑会自动接收，请保持此窗口打开。",
+                        13,
+                        false,
+                        t.fg,
                     );
+                    // Older phones can still display a comparison identifier.
                     c.center(
                         20,
-                        306,
+                        341,
                         364,
-                        30,
-                        "接收期间请保持两端页面打开。",
-                        13,
+                        26,
+                        &format!("连接标识   {}  {}", &p.identity[..4], &p.identity[4..]),
+                        12,
                         false,
                         t.sub,
                     );
@@ -1018,20 +1036,7 @@ impl App {
                 c.button(20, 469, 364, 41, "返回设备管理", false, done)
             }
             Step::Confirm => {
-                c.center(
-                    20,
-                    83,
-                    364,
-                    43,
-                    if receiving {
-                        "允许接收这部手机的设备吗？"
-                    } else {
-                        "允许这部手机导入吗？"
-                    },
-                    19,
-                    true,
-                    t.fg,
-                );
+                c.center(20, 83, 364, 43, "允许这部手机导入吗？", 19, true, t.fg);
                 c.center(
                     20,
                     130,
@@ -1078,26 +1083,14 @@ impl App {
                     331,
                     384,
                     28,
-                    if receiving {
-                        "手机确认后才会发送设备及访问码。"
-                    } else {
-                        "允许后加密发送所选设备及访问码。"
-                    },
+                    "允许后加密发送所选设备及访问码。",
                     13,
                     false,
                     t.sub,
                 );
                 c.button(20, 386, 171, 44, "拒绝", false, Pair(Reject));
                 if left > 0 {
-                    c.button(
-                        203,
-                        386,
-                        181,
-                        44,
-                        if receiving { "允许接收" } else { "允许" },
-                        true,
-                        Pair(Allow),
-                    )
+                    c.button(203, 386, 181, 44, "允许", true, Pair(Allow))
                 }
             }
             Step::Done => {

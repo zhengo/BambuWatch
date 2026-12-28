@@ -1,5 +1,20 @@
 # 版本记录
 
+## 1.6.6
+
+[Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6) · [机型兼容性](docs/compatibility.md)
+
+本次公开版包含 1.6.5 和 1.6.6 的桌面更新。仅拓竹 H2D Pro 经过实机验证。其他拓竹机型未验证，当前不支持其他品牌。
+
+- 常规面板改为 360 × 432，首页显示预计完成时间、进度和异常摘要。排序改为下拉菜单，右侧相机图标仍可直接打开单路画面。
+- 设备管理、详情、偏好设置、事件记录、诊断日志和配对页统一布局，保留轻量提醒与全屏监控的独立尺寸。
+- 更新三张操作示意图和离线指南，分开说明自动发现、状态上报和视频的适配条件。
+
+## 1.6.5（随 1.6.6 公开发布）
+
+- 手机发给电脑时，主动生成接收码即允许一次导入。扫码后在手机确认发送，退出接收页即取消。已存在的设备保留原记录。
+- 电脑发给手机仍需在电脑点击「允许」。
+
 ## 1.6.4
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)

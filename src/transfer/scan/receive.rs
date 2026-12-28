@@ -84,7 +84,7 @@ fn accept(
         no_extra_data(&mut tls.conn)?;
         tx.send(Update::Incoming(hex(&display).to_ascii_uppercase(), count))
             .map_err(|_| Error::Cancelled)?;
-        if !matches!(gate.wait(rx, &valid_peer)?, Input::Allow) {
+        if !matches!(gate.wait(rx, &valid_peer)?, Input::ReceiverReady) {
             return Err(Error::Cancelled);
         }
         valid_peer()?;

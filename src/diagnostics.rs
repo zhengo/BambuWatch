@@ -55,7 +55,7 @@ event_codes! {
     Refused=>("DENY","用户拒绝导入"),
     Sent=>("GRANT","已加密发送，等待手机回执"),
     Receiving=>("RX-1","已生成从手机接收的邀请"),
-    WaitingGrant=>("RX-2","电脑已允许，等待手机确认发送"),
+    WaitingGrant=>("RX-2","接收请求已验证，等待手机确认发送"),
     Imported=>("RX-3","电脑已完成导入，已有设备保持不变"),
     SaveFailed=>("RX-4","电脑加密或保存失败，未导入"),
     Changed=>("RX-5","电脑的设备或设置已变化，请重新发起"),

@@ -229,6 +229,7 @@ impl App {
             return;
         }
         unsafe {
+            self.sort_open = false;
             self.hover = None;
             // Remove the entire topmost surface in one operation. A mere SW_HIDE can
             // leave a rounded frame at the old size during a compositor transition.
@@ -331,7 +332,7 @@ impl App {
                 (d.name.clone(), d.ip.to_string(), d.sn.clone())
             };
             let p = |n| scaled(n, self.dpi);
-            self.input_font = font(p(15), false, false);
+            self.input_font = font(p(13), false, false);
             for (j, v) in [name, ip, sn, String::new()].iter().enumerate() {
                 let style = WS_VISIBLE
                     | WS_CHILD
@@ -343,10 +344,10 @@ impl App {
                     w!("EDIT"),
                     wide(v).as_ptr(),
                     style,
-                    p(31),
+                    p(37),
                     p(panel::FIELD_TOP + j as i32 * panel::SPACING + 6),
-                    p(342),
-                    p(24),
+                    p(286),
+                    p(21),
                     self.hwnd,
                     null_mut(),
                     GetModuleHandleW(null()),
@@ -593,8 +594,7 @@ impl App {
                 }
                 let a = self.hit(l);
                 if a != self.hover {
-                    #[cfg(feature = "pairing")]
-                    if matches!(a, Some(Go(ToPhone | FromPhone))) {
+                    if self.hover.is_none() && a.is_some() {
                         TrackMouseEvent(&mut TRACKMOUSEEVENT {
                             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                             dwFlags: TME_LEAVE,
@@ -609,7 +609,6 @@ impl App {
                     SetCursor(LoadCursorW(null_mut(), IDC_HAND));
                 }
             }
-            #[cfg(feature = "pairing")]
             WM_MOUSELEAVE => {
                 if self.hover.take().is_some() {
                     self.refresh()
@@ -659,6 +658,7 @@ impl App {
                     self.act(a)
                 }
             }
+            WM_MOUSEWHEEL if self.sort_open => return Some(0),
             WM_MOUSEWHEEL
                 if matches!(
                     self.page,
@@ -861,6 +861,10 @@ pub fn run() {
                             true
                         }
                         VK_ESCAPE if msg.lParam & (1 << 30) != 0 => true,
+                        VK_ESCAPE if a.sort_open => {
+                            a.act(SortMenu);
+                            true
+                        }
                         VK_ESCAPE => {
                             if matches!(a.page, Home | Mini) {
                                 a.hide()
@@ -947,17 +951,17 @@ fn pair_icons_native_hit_hover_and_navigation() {
             app.theme = Theme::get(dark);
             let pos = |x, y| (scaled(x, dpi) as isize) | ((scaled(y, dpi) as isize) << 16);
             app.hits = render_with_hits(&app, &format!("pair_toolbar_{dpi}"));
-            assert_eq!(app.hit(pos(340, 81)), None);
-            assert_eq!(app.hit(pos(80, 81)), None);
+            assert_eq!(app.hit(pos(305, 70)), None);
+            assert_eq!(app.hit(pos(80, 70)), None);
             for (x, page, hint, file) in [
-                (296, ToPhone, "显示二维码给手机", "qr"),
-                (344, FromPhone, "输入手机验证码", "keypad"),
+                (266, ToPhone, "显示二维码给手机", "qr"),
+                (309, FromPhone, "输入手机验证码", "keypad"),
             ] {
-                let center = pos(x + 20, 81);
-                for (dx, y) in [(0, 62), (39, 99), (20, 81)] {
+                let center = pos(x + 18, 70);
+                for (dx, y) in [(0, 54), (35, 85), (18, 70)] {
                     assert_eq!(app.hit(pos(x + dx, y)), Some(Go(page)));
                 }
-                for (dx, y) in [(-1, 81), (40, 81), (20, 61), (20, 100)] {
+                for (dx, y) in [(-1, 70), (36, 70), (18, 53), (18, 86)] {
                     assert_eq!(app.hit(pos(x + dx, y)), None);
                 }
                 app.message(WM_MOUSEMOVE, 0, center);
@@ -1044,19 +1048,19 @@ fn standard_device_toolbar_keeps_monitor_controls_and_idle_receive_action() {
             let pt = |x, y| (scaled(x, dpi) as isize) | ((scaled(y, dpi) as isize) << 16);
             a.hits = render_with_hits(&a, stem);
             for (x, y, action) in [
-                (332, 33, Scan),
-                (316, 81, Go(ToPhone)),
-                (364, 81, Go(FromPhone)),
+                (292, 28, Scan),
+                (284, 70, Go(ToPhone)),
+                (327, 70, Go(FromPhone)),
                 (140, 152, Go(Edit(0))),
-                (200, 505, Go(Edit(ADD))),
-                (60, 505, Go(Home)),
-                (330, 505, Go(Options)),
+                (180, 405, Go(Edit(ADD))),
+                (60, 405, Go(Home)),
+                (310, 405, Go(Options)),
             ] {
                 assert_eq!(a.hit(pt(x, y)), Some(action))
             }
-            assert_eq!(a.hit(pt(340, 81)), None);
-            for (x, page) in [(316, ToPhone), (364, FromPhone)] {
-                let pos = pt(x, 81);
+            assert_eq!(a.hit(pt(305, 70)), None);
+            for (x, page) in [(284, ToPhone), (327, FromPhone)] {
+                let pos = pt(x, 70);
                 a.message(WM_MOUSEMOVE, 0, pos);
                 assert_eq!(a.hover, Some(Go(page)));
                 if dpi == 96 {
