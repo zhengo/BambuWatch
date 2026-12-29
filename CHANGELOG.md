@@ -1,5 +1,13 @@
 # 版本记录
 
+## 1.6.7
+
+[Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7) · [机型兼容性](docs/compatibility.md)
+
+- 托盘图标改用竹哨悬浮面板。停留 150 毫秒触发，图标内小幅移动不会重新计时。面板按屏幕空间展示多台设备的状态、进度和预计完成时间，空间不足时提示剩余台数。
+- 修复同一打印错误在多个字段中残留、仅含告警解除信息的报告被忽略等问题。只有进度变化时，保留仍未确认解除的告警。
+- 设备详情增加「重连核对告警」。仅对已确认且符合条件的单条 AMS 进料阻力告警提供「本机标记已处理」。本机标记不会清除打印机上的故障，后续明确上报同一问题时会再次提醒。
+
 ## 1.6.6
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6) · [机型兼容性](docs/compatibility.md)
