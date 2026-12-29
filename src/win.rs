@@ -95,6 +95,52 @@ pub fn brand_icon(rank: u8, pixels: i32) -> HICON {
             .0
     })
 }
+fn tray_rank(slots: &[Slot]) -> u8 {
+    let rank = slots.iter().map(|s| s.monitor.rank()).max().unwrap_or(0);
+    if (1..3).contains(&rank) && slots.iter().any(|s| s.monitor.down.is_some()) {
+        3
+    } else {
+        rank
+    }
+}
+
+#[test]
+fn tray_alarm_tracks_each_printer_until_last_clear() {
+    fn slot(id: u64) -> Slot {
+        Slot {
+            id,
+            monitor: Monitor::default(),
+            stop: Default::default(),
+        }
+    }
+    let mut slots = [slot(1), slot(2)];
+    let mut first = status::Reading::default();
+    let mut second = status::Reading::default();
+    first
+        .update(br#"{"print":{"gcode_state":"RUNNING","hms":[{"attr":117448704,"code":131109}]}}"#);
+    second.update(br#"{"print":{"gcode_state":"RUNNING","print_error":117473297}}"#);
+    slots[0].monitor.ingest(first.clone(), 1);
+    slots[1].monitor.ingest(second.clone(), 1);
+    slots[0].monitor.ack();
+    assert_eq!(tray_rank(&slots), 4);
+    assert!(slots[0].monitor.mark_ams_handled());
+    assert_eq!(slots[0].monitor.rank(), 2);
+    assert_eq!(tray_rank(&slots), 4);
+    slots[0].monitor.ingest(first.clone(), 2);
+    assert_eq!(slots[0].monitor.rank(), 4);
+    first.update(br#"{"print":{"hms":[]}}"#);
+    slots[0].monitor.ingest(first, 2);
+    assert_eq!(slots[0].monitor.rank(), 2);
+    assert_eq!(tray_rank(&slots), 4);
+    second.update(br#"{"print":{"print_error":0}}"#);
+    slots[1].monitor.ingest(second.clone(), 3);
+    assert_eq!(tray_rank(&slots), 2);
+    slots[1].monitor.disconnect("offline".into(), 4);
+    assert_eq!(tray_rank(&slots), 3);
+    slots[1].monitor.ingest(second, 5);
+    assert_eq!(tray_rank(&slots), 2);
+}
+
 impl App {
     fn nid(&self) -> NOTIFYICONDATAW {
         NOTIFYICONDATAW {
@@ -104,75 +150,21 @@ impl App {
             ..Default::default()
         }
     }
-    // NOTIFYICONDATAW.szTip has space for 127 UTF-16 units and the terminator.
-    // Reserve room for status and finish time before shortening device names.
-    pub(crate) fn append_tray_rows(&self, text: &mut String) {
-        let count = self.slots.len().min(4);
-        if count == 0 {
-            return;
-        }
-        let budget = 127usize.saturating_sub(text.encode_utf16().count()) / count;
-        for i in self.sorted_printers().into_iter().take(count) {
-            let d = &self.cfg.devices[i];
-            let m = &self.slots[i].monitor;
-            let mut status = m.label().to_string();
-            if m.online()
-                && m.value.active()
-                && let Some(p) = m.value.percent
-            {
-                status.push_str(&format!(" {p}%"));
-            }
-            if let Some(end) = panel::completion(m) {
-                if count == 4 {
-                    status.push_str(&format!(" {end}"))
-                } else {
-                    status.push_str(&format!(" 预计{end} 完成"))
-                }
-            }
-            let mut room = budget
-                .saturating_sub(status.encode_utf16().count() + 3)
-                .min(12);
-            text.push('\n');
-            for ch in d.name.chars() {
-                if room < ch.len_utf16() {
-                    break;
-                }
-                text.push(if ch.is_control() { ' ' } else { ch });
-                room -= ch.len_utf16();
-            }
-            text.push_str("  ");
-            text.push_str(&status);
-        }
-    }
     pub fn tray(&mut self, add: bool) {
         unsafe {
-            let mut rank = self
-                .slots
-                .iter()
-                .map(|s| s.monitor.rank())
-                .max()
-                .unwrap_or(0);
-            if rank > 0 && rank < 3 && self.slots.iter().any(|s| s.monitor.down.is_some()) {
-                rank = 3
+            if add {
+                self.tray_hover.reset(self.hwnd);
             }
-            let mut text = format!(
-                "竹哨 · {}/{} 在线",
-                self.slots.iter().filter(|s| s.monitor.online()).count(),
-                self.slots.len()
-            );
-            if self.slots.is_empty() {
-                text.push_str("\n点击查看和添加局域网打印机")
-            }
-            self.append_tray_rows(&mut text);
-            if !add && self.tray_ready && text == self.tray_text && rank == self.tray_rank {
+            self.tray_hover.invalidate();
+            let rank = tray_rank(&self.slots);
+            if !add && self.tray_ready && rank == self.tray_rank {
                 return;
             }
             let mut n = self.nid();
-            n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+            // Keep the legacy mouse callbacks. No system text tip or shell hover delay.
+            n.uFlags = NIF_ICON | NIF_MESSAGE;
             n.uCallbackMessage = TRAY;
             n.hIcon = brand_icon(rank, GetSystemMetrics(SM_CXSMICON));
-            copy(&mut n.szTip, &text);
-            self.tray_text = text;
             self.tray_rank = rank;
             self.tray_ready = Shell_NotifyIconW(
                 if add || !self.tray_ready {
@@ -250,6 +242,7 @@ impl App {
         }
     }
     pub fn show(&mut self, focus: bool) {
+        self.tray_hover.reset(self.hwnd);
         if self.page == Wall {
             self.size_grid();
             return;
@@ -512,6 +505,8 @@ impl App {
                 }
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED if self.page == Wall => self.size_grid(),
+            WM_DISPLAYCHANGE | WM_DPICHANGED => self.tray_hover.reset(self.hwnd),
+            WM_TIMER if w == tray_hover::TIMER => self.tray_hover_tick(),
             WM_TIMER if w == 9 && self.page == Wall => self.grid_timeout(),
             WM_TIMER if w == 2 => {
                 if self.page == Mini {
@@ -559,6 +554,7 @@ impl App {
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
                 self.theme = Theme::get(is_dark());
+                self.tray_hover.invalidate();
                 DeleteObject(self.edit_brush);
                 self.edit_brush = CreateSolidBrush(bgr(self.theme.dim));
                 self.refresh()
@@ -679,6 +675,7 @@ impl App {
                 feature = "scan"
             )) =>
             {
+                self.tray_mouse_event(l as u32);
                 match l as u32 {
                     WM_LBUTTONUP => {
                         if self.page == Mini {
@@ -906,6 +903,7 @@ pub fn run() {
             DispatchMessageW(&msg);
         }
         let mut a = APP.with(|a| a.borrow_mut().take().unwrap());
+        a.tray_hover.reset(h);
         #[cfg(feature = "pairing")]
         a.end_pair();
         a.close_grid();

@@ -104,7 +104,12 @@ fn payload<'a>(kind: u8, b: &'a [u8], topic: &str) -> Option<&'a [u8]> {
     }
     b.get(2 + n..)
 }
-fn session(d: &Device, stop: &AtomicBool, send: &mut impl FnMut(Update)) -> io::Result<()> {
+fn session(
+    d: &Device,
+    stop: &AtomicBool,
+    reading: &mut Reading,
+    send: &mut impl FnMut(Update),
+) -> io::Result<()> {
     let mut s = tls::connect(d.ip, &d.sn).map_err(|e| {
         if e.kind() == io::ErrorKind::PermissionDenied {
             io::Error::other("证书验证或加密连接失败，请核对 IP 和序列号")
@@ -121,7 +126,7 @@ fn session(d: &Device, stop: &AtomicBool, send: &mut impl FnMut(Update)) -> io::
     store::wipe(&mut pass);
     let topic = result?;
     s.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
-    let res = listen(&mut s, &topic, stop, send);
+    let res = listen(&mut s, &topic, stop, reading, send);
     let _ = packet(&mut s, 0xe0, &[]);
     let _ = s.get_ref().shutdown(Shutdown::Both);
     res
@@ -130,9 +135,9 @@ fn listen(
     mut s: impl BufRead + Write,
     topic: &str,
     stop: &AtomicBool,
+    r: &mut Reading,
     send: &mut impl FnMut(Update),
 ) -> io::Result<()> {
-    let mut r = Reading::default();
     let mut last = Instant::now();
     let mut ping = Instant::now();
     let mut ack = false;
@@ -187,14 +192,18 @@ fn listen(
     }
     Err(io::Error::other("连接中断，正在重连"))
 }
-pub fn spawn(device: Device, mut send: impl FnMut(Update) + Send + 'static) -> Cancel {
+pub fn spawn(
+    device: Device,
+    mut reading: Reading,
+    mut send: impl FnMut(Update) + Send + 'static,
+) -> Cancel {
     let flag = Cancel::default();
     let stop = flag.clone();
     thread::spawn(move || {
         let mut pause = 2;
         while !stop.load(Ordering::Relaxed) {
             let mut got = false;
-            let err = session(&device, &stop, &mut |v| {
+            let err = session(&device, &stop, &mut reading, &mut |v| {
                 got = true;
                 send(v)
             });
@@ -202,6 +211,7 @@ pub fn spawn(device: Device, mut send: impl FnMut(Update) + Send + 'static) -> C
                 break;
             }
             if got {
+                reading = reading.pending_alarms();
                 pause = 2
             }
             if let Err(e) = err {
@@ -248,6 +258,60 @@ mod tests {
         }
     }
     #[test]
+    fn resubscribe_waits_for_explicit_hms_update() {
+        use crate::status::{Monitor, Notice};
+        let mut m = Monitor::default();
+        let mut r = Reading::default();
+        assert!(r.update(br#"{"print":{"gcode_state":"RUNNING","mc_percent":40,"hms":[{"attr":117448704,"code":131109}]}}"#));
+        m.ingest(r.clone(), 1);
+        m.ack();
+        m.disconnect("offline".into(), 2);
+        let mut pending = r.pending_alarms();
+        assert_eq!(pending.percent, None);
+        let topic = "device/mock/report";
+        let mut stream = vec![0x90, 3, 0, 1, 0];
+        for json in [
+            r#"{"print":{"command":"push_status","mc_percent":41}}"#,
+            r#"{"print":{"command":"push_status","gcode_state":"RUNNING","print_error":0}}"#,
+            r#"{"print":{"command":"push_status","hms":[{"attr":117448704,"code":131109}]}}"#,
+            r#"{"print":{"command":"push_status","hms":[]}}"#,
+            r#"{"print":{"command":"push_status","hms":[]}}"#,
+        ] {
+            let mut data = vec![];
+            field(&mut data, topic.as_bytes());
+            data.extend(json.as_bytes());
+            packet(&mut stream, 48, &data).unwrap();
+        }
+        let mut stream = Mock(Cursor::new(stream), vec![]);
+        let mut history = vec![];
+        let _ = listen(
+            &mut stream,
+            topic,
+            &AtomicBool::new(false),
+            &mut pending,
+            &mut |v| {
+                let notices = m.ingest(v.unwrap(), 3);
+                assert!(!notices.contains(&Notice::Problem));
+                history.push((
+                    m.rank(),
+                    m.acknowledged,
+                    notices.contains(&Notice::Recovered),
+                ));
+            },
+        );
+        assert_eq!(
+            history,
+            [
+                (4, true, false),
+                (4, true, false),
+                (4, true, false),
+                (2, false, true),
+                (2, false, false),
+            ]
+        );
+        assert!(stream.1.is_empty());
+    }
+    #[test]
     fn three_printers() {
         thread::scope(|pool| {
             for j in 0..3 {
@@ -268,7 +332,7 @@ mod tests {
             }
             let mut stream=Mock(Cursor::new(stream),vec![]);let mut m=Monitor::default();
             let mut events=vec![];let mut count=0;
-            let _=listen(&mut stream,&topic,&AtomicBool::new(false),&mut |v|{
+            let _=listen(&mut stream,&topic,&AtomicBool::new(false),&mut Reading::default(),&mut |v|{
                 count+=1;let r=v.unwrap();
                 if r.state=="PAUSE"{assert_eq!(r.percent,Some(25))}
                 events.extend(m.ingest(r,count).into_iter().filter(|n|!matches!(n,Notice::Log(_))));
@@ -327,7 +391,7 @@ fn live_telemetry() {
             let stop=AtomicBool::new(false);
             let begin=Instant::now();
             let mut n=0;let mut times=vec![];
-            let result=session(&d,&stop,&mut |msg|{
+            let result=session(&d,&stop,&mut Reading::default(),&mut |msg|{
                 let r=msg.unwrap();
                 n+=1;
                 let t=begin.elapsed().as_millis();

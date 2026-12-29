@@ -206,6 +206,7 @@ impl Live {
         ]) {
             if let Some(v) = number(n)
                 .or_else(|| u32::from_str_radix(n.as_str()?.trim_start_matches("0x"), 16).ok())
+                .filter(|&code| code != u32::MAX)
             {
                 *slot = v
             }

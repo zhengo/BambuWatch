@@ -608,6 +608,8 @@ impl App {
             )
         } else if alert {
             ('\u{e7ba}', drill::compact(m))
+        } else if m.ams_handled {
+            ('\u{e823}', "AMS 已处理，待设备确认".into())
         } else if active {
             let end = eta(m);
             ('\u{e823}', if end.is_empty() { r.phase() } else { end })
@@ -718,10 +720,13 @@ impl App {
         c.card(14, 53, 332, 201, 15);
         c.text(28, 59, 217, 28, &d.name, 15, true, t.fg);
         c.right(247, 59, 85, 28, m.label(), 13, true, tone);
-        let update = m
-            .last
-            .map(|at| format!("{} 秒前更新", now().saturating_sub(at)))
-            .unwrap_or_else(|| "尚未收到上报".into());
+        let update = if m.online() && r.awaiting_hms {
+            "等待设备更新告警".into()
+        } else {
+            m.last
+                .map(|at| format!("{} 秒前更新", now().saturating_sub(at)))
+                .unwrap_or_else(|| "尚未收到上报".into())
+        };
 
         c.text(
             28,
@@ -793,6 +798,8 @@ impl App {
             }
         } else if m.severity > 0 {
             m.detail.clone()
+        } else if m.ams_handled {
+            format!("已处理，待设备确认\n{}", drill::compact(m))
         } else if !r.maintenance().is_empty() {
             format!("待保养 · {}\n保养提醒不影响当前任务状态", r.service_brief())
         } else if !r.hms.is_empty() {
@@ -837,6 +844,21 @@ impl App {
             }
         } else if !m.online() {
             c.button(14, 357, 332, 29, "重新连接", true, Retry(i))
+        } else if m.severity > 0 || m.ams_handled {
+            c.button(14, 357, 161, 29, "重连核对告警", true, Retry(i));
+            if m.can_handle_ams() {
+                c.button(
+                    185,
+                    357,
+                    161,
+                    29,
+                    "本机标记已处理",
+                    false,
+                    HandleAms(i, self.slots[i].id),
+                )
+            } else {
+                c.button(185, 357, 161, 29, "查看设备上报数值", false, Go(Fields(i)))
+            }
         } else {
             c.button(14, 357, 332, 29, "查看设备上报数值", false, Go(Fields(i)))
         }
@@ -944,6 +966,11 @@ impl App {
     pub fn health_pages(&self, i: usize) -> Vec<(String, String)> {
         let m = &self.slots[i].monitor;
         let mut items = m.value.messages();
+        if m.ams_handled
+            && let Some((_, text)) = items.first_mut()
+        {
+            text.insert_str(0, "本机已处理，待设备确认。再次上报将重新提醒。\n");
+        }
         if !m.online() {
             items.insert(
                 0,
