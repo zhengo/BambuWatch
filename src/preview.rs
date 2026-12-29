@@ -44,7 +44,7 @@ use super::*;
 fn native_panel() {
     unsafe {
         for i in 0..5 {
-            assert!(!win::icon(i).is_null(), "missing resource {i}");
+            assert!(!win::brand_icon(i, 16).is_null(), "missing resource {i}");
         }
         let mut a = App::new(null_mut(), Config::default());
         for i in 1..=3 {
@@ -91,27 +91,9 @@ fn native_panel() {
         render(&a, "overview");
         assert_eq!(a.ids(), [1, 0, 2]);
         assert!(a.video.is_none());
-        let mut tip = "竹哨 · 3/3 在线".to_string();
-        a.append_tray_rows(&mut tip);
-        assert_eq!(tip.matches("预计").count(), 2);
-        assert!(tip.lines().last().unwrap().ends_with("完成"));
-        assert!(!tip.contains("余"));
-        assert!(tip.encode_utf16().count() <= 127);
-        let names = a
-            .cfg
-            .devices
-            .iter()
-            .map(|d| d.name.clone())
-            .collect::<Vec<_>>();
-        for d in &mut a.cfg.devices {
-            d.name = "多设备测试打印工作室 · 远端打印机".into()
-        }
-        let mut long_tip = "竹哨 · 3/3 在线".to_string();
-        a.append_tray_rows(&mut long_tip);
-        assert!(long_tip.encode_utf16().count() <= 127 && long_tip.ends_with("完成"));
-        for (d, name) in a.cfg.devices.iter_mut().zip(names) {
-            d.name = name
-        }
+        let rows = a.tray_rows();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.iter().filter(|r| r.end.is_some()).count(), 2);
         a.page = Detail(1);
         render(&a, "detail");
         a.page = Camera(0);
@@ -169,7 +151,7 @@ pub(crate) fn render_with_hits(a: &App, stem: &str) -> Vec<(RECT, Action)> {
             assert!(c.hits.len() >= if a.page == Mini { 2 } else { 3 });
             if stem == "overview" {
                 for (row, index) in [1usize, 0, 2].into_iter().enumerate() {
-                    let y = 137 + row as i32 * 111;
+                    let y = 120 + row as i32 * 94;
                     let hit = |x| {
                         c.hits
                             .iter()
@@ -177,7 +159,7 @@ pub(crate) fn render_with_hits(a: &App, stem: &str) -> Vec<(RECT, Action)> {
                             .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
                             .map(|(_, a)| *a)
                     };
-                    assert_eq!(hit(368), Some(Go(Camera(index))));
+                    assert_eq!(hit(316), Some(Go(Camera(index))));
                     assert_eq!(hit(100), Some(Go(Detail(index))));
                 }
             }

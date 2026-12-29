@@ -4,7 +4,7 @@
 
 **目前仅拓竹 H2D Pro 经过实机验证。** 其他拓竹机型尚未验证，暂不支持其他品牌。竹哨是独立开源项目，与拓竹官方无隶属关系。
 
-**[下载 Windows 11 x64 免安装版 · 1.6.6](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6)　[版本记录](CHANGELOG.md)
+**[下载 Windows 11 x64 免安装版 · 1.6.7](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7)　[版本记录](CHANGELOG.md)
 
 免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [机型兼容性](#机型兼容性) · [其他平台进展](#其他平台进展)
 
@@ -22,11 +22,11 @@
 
 自动发现、状态订阅和视频是三项独立能力。**发现了打印机，不代表能读取状态。能看进度，也不保证能看视频。** 实际表现还取决于固件、网络模式和访问权限。[查看连接原理、适配范围和反馈方式](docs/compatibility.md)
 
-## Windows 1.6.6 更新
+## Windows 1.6.7 更新
 
-- 概览改为紧凑面板，直接显示进度、预计完成时间和异常摘要。点击在线数量右侧的排序菜单可切换「按状态」或「按名称」。
-- 设备管理、详情、设置和事件记录采用统一的浅色与深色布局。重新发现设备请点「设备管理」右上角的刷新图标。
-- 手机发给电脑时，电脑生成接收码即允许一次导入。扫码后只需在手机确认发送。电脑发给手机仍由电脑点击「允许」。
+- 鼠标停在托盘图标上 150 毫秒后，竹哨会弹出多机面板，显示在线数、设备状态、打印进度和预计完成时间。移开即收起，快速划过不会弹出。
+- 修复部分故障解除后托盘仍显示红色的问题。若打印已恢复但告警仍在，可从设备详情重连核对。
+- 对符合条件的单条 AMS 进料阻力告警，检查并排除问题后可在本机标记已处理。竹哨会保留记录，打印机再次上报时仍会提醒。
 
 ## 第一次使用
 
@@ -42,7 +42,7 @@
 | --- | --- |
 | 哪台先完成 | 悬停托盘图标，查看今天或明天的预计完成时刻。估计会随设备上报变化 |
 | 哪台出问题 | 首页选「按状态」，优先显示异常和暂停。点设备名称看详情、错误码和保养提示 |
-| 固定机号顺序 | 选「按名称」，数字按 1、2、3、10 排列。首页与托盘提示同步，保留上次选择 |
+| 固定机号顺序 | 选「按名称」，数字按 1、2、3、10 排列。首页与悬浮面板同步，保留上次选择 |
 | 温度、层数和耗材 | 设备详情 → 实时参数，查看喷嘴、热床、腔温、阶段和 AMS 等设备上报内容 |
 | 最近发生了什么 | 「事件记录」查看打印事件。「偏好设置 → 诊断日志」排查应用连接、扫码或视频问题 |
 
@@ -67,7 +67,7 @@
 
 ## 其他平台进展
 
-**[iPhone 版源码和构建说明](iOS/README.md)** 已支持在同一局域网内查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。**尚未在 App Store 上架。**
+**[iPhone 版源码和构建说明](iOS/README.md)** 已支持在同一局域网内查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。iPhone 版已在部分地区的 App Store 上架。
 
 macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中，尚未发布。
 

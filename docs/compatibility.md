@@ -14,7 +14,7 @@
 
 拓竹在[安全白皮书](https://cdn1.bambulab.com/trust-center/file/bambulab-security-whitepaper-en.pdf)中介绍了局域网发现和加密消息通信。[官方的第三方集成说明](https://blog.bambulab.com/updates-and-third-party-integration-with-bambu-connect/)也说明了本地接口开放与固件和工作模式有关。使用同类协议并不保证每款机器都向第三方提供相同的数据和视频。
 
-### Windows 1.6.6 如何连接
+### Windows 1.6.7 如何连接
 
 | 环节 | 竹哨实际使用的能力 | 排查时要区分 |
 | --- | --- | --- |

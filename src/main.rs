@@ -15,6 +15,7 @@ mod telemetry;
 mod tls;
 #[cfg(feature = "pairing")]
 mod transfer;
+mod tray_hover;
 mod wall;
 mod win;
 use discovery::Found;
@@ -90,6 +91,7 @@ enum Action {
     Move(i32),
     Mute,
     Ack(usize),
+    HandleAms(usize, u64),
     Snooze(usize),
     Retry(usize),
     Exit,
@@ -162,7 +164,7 @@ struct App {
     error: String,
     muted: u64,
     startup: bool,
-    tray_text: String,
+    tray_hover: tray_hover::Hover,
     tray_rank: u8,
     tray_ready: bool,
     taskbar: u32,
@@ -218,7 +220,7 @@ impl App {
                 feature = "lab",
                 feature = "scan"
             )) && store::startup(),
-            tray_text: String::new(),
+            tray_hover: Default::default(),
             tray_rank: 0,
             tray_ready: false,
             taskbar: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
@@ -241,7 +243,12 @@ impl App {
         let id = self.seq;
         let tx = self.tx.clone();
         let d = self.cfg.devices[i].clone();
-        let stop = mqtt::spawn(d, move |v| tx.send(Event::Status(id, v)));
+        let pending = self
+            .slots
+            .get(i)
+            .map(|s| s.monitor.value.pending_alarms())
+            .unwrap_or_default();
+        let stop = mqtt::spawn(d, pending, move |v| tx.send(Event::Status(id, v)));
         if i == self.slots.len() {
             self.slots.push(Slot {
                 id,
@@ -332,6 +339,8 @@ impl App {
                             }
                             changed |= !m.online() || m.value != r;
                             let events = m.ingest(r, now());
+                            // An identical HMS can re-arm a locally handled alert.
+                            changed |= !events.is_empty();
                             for n in events {
                                 self.notify(i, n)
                             }
@@ -634,6 +643,10 @@ impl App {
             return;
         }
         self.near.retain(|d| d.sn != sn);
+        if i < NEAR && self.cfg.devices[i].sn != sn {
+            // Replacing a device must not seed it with the previous one's alarms.
+            self.slots[i].monitor = Monitor::default();
+        }
         self.cfg = cfg;
         self.start(idx);
         self.go(Home);
@@ -826,6 +839,16 @@ impl App {
             Ack(i) => {
                 self.slots[i].monitor.ack();
                 self.go(Home)
+            }
+            HandleAms(i, id) => {
+                if self.page == Detail(i)
+                    && let Some(slot) = self.slots.get_mut(i)
+                    && slot.id == id
+                    && slot.monitor.mark_ams_handled()
+                {
+                    self.tray(false);
+                    self.refresh()
+                }
             }
             Snooze(i) => {
                 let m = &mut self.slots[i].monitor;

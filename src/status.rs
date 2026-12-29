@@ -1,6 +1,17 @@
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
 
+// H2D Pro feed resistance only: two module families, eight units, four slots.
+fn is_ams_resistance(key: &str) -> bool {
+    let Some(attr) = key.strip_suffix("00020025") else {
+        return false;
+    };
+    attr.len() == 8
+        && attr.as_bytes()[0].is_ascii_hexdigit()
+        && u32::from_str_radix(attr, 16)
+            .is_ok_and(|n| matches!(n.to_be_bytes(), [0x07 | 0x18, 0..=7, 0x20..=0x23, 0]))
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub state: String,
@@ -11,6 +22,8 @@ pub struct Reading {
     pub bed: Option<i32>,
     pub error: u32,
     pub hms: Vec<String>,
+    pub awaiting_hms: bool,
+    pub ams_reported: bool,
     pub live: crate::telemetry::Live,
 }
 pub(crate) fn number(v: &Value) -> Option<u32> {
@@ -19,32 +32,55 @@ pub(crate) fn number(v: &Value) -> Option<u32> {
         .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
 }
 impl Reading {
+    // A reconnect can start with deltas. Carry only unresolved health and task
+    // alarms for this printer, never the previous job's progress or sensors.
+    pub fn pending_alarms(&self) -> Self {
+        let mut next = Self {
+            error: self.error,
+            hms: self.hms.clone(),
+            awaiting_hms: self.hms.iter().any(|s| !is_service(s) && !is_info(s)),
+            ..Self::default()
+        };
+        next.live.codes = self.live.codes;
+        if matches!(self.state.as_str(), "PAUSE" | "PAUSED" | "FAILED") {
+            next.state.clone_from(&self.state);
+            next.live.stage = self.live.stage;
+        }
+        next
+    }
+
     pub fn update(&mut self, data: &[u8]) -> bool {
         let Ok(root) = serde_json::from_slice::<Value>(data) else {
             return false;
         };
         let p = &root["print"];
-        if !p.is_object()
-            || (!matches!(p["command"].as_str(), Some("push_status") | None)
-                && p.get("gcode_state").is_none())
-        {
+        if !p.is_object() || p.get("command").is_some_and(|c| c != "push_status") {
             return false;
         }
-        if let Some(v) = p["gcode_state"].as_str() {
+        let had_health = self.has_health();
+        self.ams_reported = false;
+        if let Some(v) = p["gcode_state"].as_str().filter(|s| !s.is_empty()) {
             if !self.active() && matches!(v, "RUNNING" | "PREPARE") {
                 // A new task must not erase device health and sensor deltas.
                 self.file.clear();
                 self.percent = None;
                 self.minutes = None;
-                self.error = 0;
+                if matches!(
+                    self.state.as_str(),
+                    "IDLE" | "FINISH" | "FAILED" | "CANCELLED" | "CANCELED"
+                ) || self.cancelled()
+                {
+                    // A known task boundary retires job codes, never device alarms.
+                    self.error = 0;
+                    self.live.codes[..3].fill(0);
+                }
                 self.live.stage = None;
                 self.live.layer = None;
                 self.live.total = None;
-                self.live.codes = [0; 6];
             }
             self.state = v.to_ascii_uppercase();
         }
-        self.live.update(p);
+        self.update_telemetry(p);
         if let Some(v) = p["subtask_name"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -71,26 +107,62 @@ impl Reading {
         if let Some(v) = p["bed_temper"].as_f64() {
             self.bed = Some(v.round() as i32)
         }
-        if let Some(v) = word(&p["print_error"]) {
-            self.error = v
-        }
         if let Some(list) = p["hms"].as_array() {
-            self.hms = list
-                .iter()
-                .filter_map(|h| {
-                    let (a, c) = (word(&h["attr"])?, word(&h["code"])?);
-                    if c == 0 {
-                        return None;
-                    }
-                    Some(format!("{a:08X}{c:08X}"))
-                })
-                .take(128)
-                .collect();
-            self.hms
-                .sort_unstable_by(|a, b| a[8..12].cmp(&b[8..12]).then(a.cmp(b)));
-            self.hms.dedup();
+            self.update_hms(list);
         }
-        !self.state.is_empty() || self.error != 0 || !self.hms.is_empty()
+        // Deliver the final clear even before the first gcode_state arrives.
+        !self.state.is_empty() || had_health || self.has_health()
+    }
+    fn has_health(&self) -> bool {
+        self.error != 0 || !self.hms.is_empty() || self.live.codes.iter().any(|&n| n != 0)
+    }
+    fn update_telemetry(&mut self, p: &Value) {
+        let old = [self.error, self.live.codes[0], self.live.codes[1]];
+        self.live.update(p);
+        if let Some(v) = word(&p["print_error"]).filter(|&n| n != u32::MAX) {
+            self.error = v;
+        }
+        // Only an explicit nonzero -> zero transition can retire a cached
+        // duplicate of that exact print code. A fresh report always wins.
+        let new = [self.error, self.live.codes[0], self.live.codes[1]];
+        let fields = ["print_error", "err2", "mc_print_error_code"];
+        let mut merged = new;
+        for (i, code) in old.iter().enumerate() {
+            if *code != 0
+                && p.get(fields[i]).is_none()
+                && old
+                    .iter()
+                    .zip(new)
+                    .any(|(prev, now)| prev == code && now == 0)
+            {
+                merged[i] = 0;
+            }
+        }
+        [self.error, self.live.codes[0], self.live.codes[1]] = merged;
+    }
+    fn update_hms(&mut self, list: &[Value]) {
+        // Only a complete list (including []) supersedes the last snapshot.
+        // Keep valid new warnings even if another entry was malformed.
+        let mut next = Vec::new();
+        let mut complete = list.len() <= 128;
+        for item in list.iter().take(128) {
+            match (word(&item["attr"]), word(&item["code"])) {
+                (Some(_), Some(0)) => {}
+                (Some(a), Some(c)) => next.push(format!("{a:08X}{c:08X}")),
+                _ => complete = false,
+            }
+        }
+        // Record actual presence in this packet before merging cached entries.
+        self.ams_reported = next.iter().any(|s| is_ams_resistance(s));
+        if complete {
+            self.awaiting_hms = false;
+        } else {
+            next.append(&mut self.hms);
+        }
+        next.sort_unstable_by(|a, b| a[8..12].cmp(&b[8..12]).then(a.cmp(b)));
+        next.dedup();
+        next.truncate(128);
+        self.hms = next;
     }
     pub fn active(&self) -> bool {
         matches!(
@@ -399,6 +471,7 @@ pub struct Monitor {
     pub detail: String,
     pub next: Option<u64>,
     pub acknowledged: bool,
+    pub ams_handled: bool,
     pub reports: u64,
 }
 #[derive(Debug, PartialEq)]
@@ -442,9 +515,10 @@ impl Monitor {
         }
     }
     fn set_alarm(&mut self, sev: u8, key: String, now: u64) -> Option<Notice> {
-        if self.key == key {
+        if self.key == key && self.severity == sev {
             return None;
         }
+        self.ams_handled = false;
         self.severity = sev;
         self.detail = explain(&key);
         self.key = key;
@@ -460,6 +534,7 @@ impl Monitor {
         let old_active = self.value.active();
         let old_label = self.value.label();
         let was = self.online();
+        let same_job = r.file.is_empty() || self.value.file.is_empty() || self.value.file == r.file;
         let maintenance_changed = r.maintenance() != self.value.maintenance();
         self.reports += 1;
         self.value = r;
@@ -468,7 +543,14 @@ impl Monitor {
         self.reason.clear();
         let (sev, k) = self.value.problem().unwrap_or_default();
         let mut out = vec![];
-        if let Some(n) = self.set_alarm(sev, k, t) {
+        // The local action only quiets a cached copy. A fresh HMS, another
+        // problem or a job/state change must pass through normal alerting.
+        let keep_handled = self.ams_handled
+            && same_job
+            && self.value.state == "RUNNING"
+            && !self.value.ams_reported
+            && k == self.key;
+        if !keep_handled && let Some(n) = self.set_alarm(sev, k, t) {
             out.push(n)
         }
         if maintenance_changed && !self.value.maintenance().is_empty() {
@@ -484,6 +566,14 @@ impl Monitor {
         out
     }
     pub fn disconnect(&mut self, reason: String, t: u64) {
+        if self.ams_handled {
+            // No local suppression across sessions. Re-evaluate even an
+            // identical key on the next report, retaining the raw HMS.
+            self.ams_handled = false;
+            self.acknowledged = false;
+            self.severity = 4;
+            self.key.clear();
+        }
         self.reason = reason;
         self.down.get_or_insert(t);
     }
@@ -493,7 +583,11 @@ impl Monitor {
                 && self.value.active()
                 && self.key != "打印中断开连接，请检查网络和设备"
             {
-                return self.set_alarm(3, "打印中断开连接，请检查网络和设备".into(), t);
+                return self.set_alarm(
+                    self.severity.max(3),
+                    "打印中断开连接，请检查网络和设备".into(),
+                    t,
+                );
             }
         }
         if !self.acknowledged && self.next.is_some_and(|at| at <= t) && repeat {
@@ -506,6 +600,24 @@ impl Monitor {
         self.next = None;
         self.acknowledged = true
     }
+    pub fn can_handle_ams(&self) -> bool {
+        self.online()
+            && self.value.state == "RUNNING"
+            && !self.value.cancelled()
+            && self.acknowledged
+            && self.severity == 4
+            && is_ams_resistance(&self.key)
+    }
+    pub fn mark_ams_handled(&mut self) -> bool {
+        if !self.can_handle_ams() {
+            return false;
+        }
+        // Preserve the device record and key until the printer confirms.
+        self.ams_handled = true;
+        self.severity = 0;
+        self.next = None;
+        true
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -515,6 +627,293 @@ mod tests {
         assert!(r.update(br#"{"print":{"gcode_state":"RUNNING","mc_percent":42,"nozzle_temper":218.5,"subtask_name":"part.3mf"}}"#));
         r
     }
+    #[test]
+    fn resume_clears_duplicate_print_alarm() {
+        let mut r = running();
+        let mut m = Monitor::default();
+        assert!(r.update(br#"{"print":{"gcode_state":"PAUSE","print_error":117473297,"err2":{"err_code":"117473297"}}}"#));
+        assert!(m.ingest(r.clone(), 1).contains(&Notice::Problem));
+        m.ack();
+        assert_eq!(m.rank(), 4);
+        assert!(r.update(br#"{"print":{"gcode_state":"RUNNING","print_error":0}}"#));
+        let events = m.ingest(r, 2);
+        assert_eq!((m.label(), m.rank()), ("打印中", 2));
+        assert!(events.contains(&Notice::Recovered));
+    }
+    const AMS: &[u8] = br#"{"print":{"hms":[{"attr":117448704,"code":131109}]}}"#;
+    const AMS_RESISTANCE: &str = "0700200000020025";
+    const CLEAR: &[u8] = br#"{"print":{"hms":[]}}"#;
+
+    fn handled_ams() -> (Reading, Monitor) {
+        let mut r = running();
+        let mut m = Monitor::default();
+        r.update(AMS);
+        m.ingest(r.clone(), 1);
+        assert!(!m.mark_ams_handled());
+        m.ack();
+        assert_eq!(m.rank(), 4);
+        assert!(m.mark_ams_handled());
+        assert_eq!((m.label(), m.rank()), ("打印中", 2));
+        assert_eq!(m.value.problem().unwrap().1, AMS_RESISTANCE);
+        (r, m)
+    }
+
+    #[test]
+    fn feed_resistance_scope_and_exact_slot_rearm() {
+        for family in [0x07, 0x18] {
+            for unit in 0..8 {
+                for slot in 0x20..=0x23 {
+                    assert!(is_ams_resistance(&format!(
+                        "{family:02X}{unit:02X}{slot:02X}0000020025"
+                    )));
+                }
+            }
+        }
+        for other in [
+            "1700200000020025",
+            "0708200000020025",
+            "1807240000020025",
+            "0700200100020025",
+            "0700200000020026",
+            "00020025",
+        ] {
+            assert!(!is_ams_resistance(other));
+        }
+        let (mut r, mut m) = handled_ams();
+        r.update(br#"{"print":{"hms":[{"attr":"0x18072300","code":131109}]}}"#);
+        assert_eq!(m.ingest(r.clone(), 2), [Notice::Problem]);
+        assert_eq!(m.key, "1807230000020025");
+        m.ack();
+        assert!(m.mark_ams_handled());
+        r.update(br#"{"print":{"hms":[{"attr":"0x18072300","code":131110}]}}"#);
+        assert_eq!(m.ingest(r, 3), [Notice::Problem]);
+        m.ack();
+        assert!(!m.mark_ams_handled());
+    }
+
+    #[test]
+    fn local_handling_after_recheck_waits_for_device_confirmation() {
+        let mut r = running();
+        let mut m = Monitor::default();
+        r.update(br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":"0x05010400","code":"0x00030002"},{"attr":"0x05010400","code":"0x00030004"}]}}"#);
+        m.ingest(r.clone(), 1);
+        m.ack();
+        m.disconnect("offline".into(), 2);
+        assert!(!m.mark_ams_handled());
+        let mut r = r.pending_alarms();
+        r.update(br#"{"print":{"gcode_state":"RUNNING","mc_percent":45}}"#);
+        assert!(!m.ingest(r.clone(), 3).contains(&Notice::Recovered));
+        assert!(r.awaiting_hms);
+        assert_eq!(m.rank(), 4);
+        assert!(m.mark_ams_handled());
+        for delta in [
+            r#"{"print":{"mc_percent":46}}"#,
+            r#"{"print":{"print_error":0}}"#,
+            r#"{"print":{"hms":null}}"#,
+            r#"{"print":{"hms":[{}]}}"#,
+        ] {
+            r.update(delta.as_bytes());
+            assert!(m.ingest(r.clone(), 4).is_empty());
+            assert_eq!(m.rank(), 2);
+            assert!(m.ams_handled && !m.can_handle_ams());
+            assert_eq!(m.value.messages().len(), 3);
+        }
+        assert_eq!(m.tick(3600, true), None);
+        r.update(br#"{"print":{"hms":[{"attr":"0x05010400","code":"0x00030002"}]}}"#);
+        assert!(m.ingest(r.clone(), 3601).contains(&Notice::Recovered));
+        assert!(!m.ams_handled);
+        assert_eq!(m.value.messages().len(), 1);
+        assert!(m.ingest(r.clone(), 3602).is_empty());
+        r.update(AMS);
+        assert_eq!(m.ingest(r, 3603), [Notice::Problem]);
+        assert_eq!(m.rank(), 4);
+    }
+
+    #[test]
+    fn local_handling_never_suppresses_fresh_or_different_problems() {
+        for delta in [
+            AMS,
+            br#"{"print":{"hms":[{"attr":117448704,"code":131109},{}]}}"#,
+            br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":1,"code":131073}]}}"#,
+            br#"{"print":{"hms":[{"attr":1,"code":131073}]}}"#,
+            br#"{"print":{"print_error":117473297}}"#,
+            br#"{"print":{"gcode_state":"PAUSE"}}"#,
+            br#"{"print":{"gcode_state":"FAILED"}}"#,
+            br#"{"print":{"subtask_name":"another.3mf"}}"#,
+        ] {
+            let (mut r, mut m) = handled_ams();
+            assert!(r.update(delta));
+            assert!(m.ingest(r, 2).contains(&Notice::Problem));
+            assert_eq!(m.rank(), 4);
+            assert!(!m.ams_handled && !m.acknowledged);
+            assert_eq!(m.tick(302, true), Some(Notice::Problem));
+            m.ack();
+            if m.key != AMS_RESISTANCE {
+                assert!(!m.mark_ams_handled());
+            }
+        }
+    }
+
+    #[test]
+    fn local_handling_ends_on_disconnect_even_without_a_new_hms() {
+        for clear in [false, true] {
+            let (r, mut m) = handled_ams();
+            m.disconnect("offline".into(), 2);
+            assert!(!m.ams_handled && !m.can_handle_ams());
+            assert_eq!(m.rank(), 4);
+            let mut next = r.pending_alarms();
+            next.update(br#"{"print":{"gcode_state":"RUNNING"}}"#);
+            if clear {
+                next.update(CLEAR);
+            }
+            let events = m.ingest(next, 3);
+            assert_eq!(events.contains(&Notice::Recovered), clear);
+            assert_eq!(events.contains(&Notice::Problem), !clear);
+            assert_eq!(m.rank(), if clear { 2 } else { 4 });
+        }
+    }
+
+    #[test]
+    fn new_job_retires_only_previous_job_codes() {
+        let mut r = running();
+        r.update(br#"{"print":{"gcode_state":"FAILED","print_error":17,"err2":{"err_code":18},"mc_print_error_code":19,"fail_reason":20,"ap_err":21}}"#);
+        r.update(AMS);
+        r.update(br#"{"print":{"gcode_state":"PREPARE"}}"#);
+        assert_eq!(r.problem().unwrap().1, "00000015 0700200000020025");
+        r.update(br#"{"print":{"gcode_state":"RUNNING","ap_err":0,"hms":[]}}"#);
+        assert_eq!(r.problem(), None);
+    }
+
+    #[test]
+    fn ams_clear_without_task_state_reaches_monitor() {
+        let mut r = Reading::default();
+        let mut m = Monitor::default();
+        assert!(r.update(AMS));
+        assert!(m.ingest(r.clone(), 1).contains(&Notice::Problem));
+        assert_eq!(m.key, "0700200000020025");
+        m.ack();
+        assert!(r.update(CLEAR), "MQTT would drop the last HMS clear");
+        assert_eq!(m.ingest(r, 2), [Notice::Recovered]);
+        assert_eq!(m.rank(), 1);
+    }
+
+    #[test]
+    fn acknowledged_ams_waits_for_valid_hms_then_rearms() {
+        let mut r = running();
+        let mut m = Monitor::default();
+        assert!(r.update(br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":"0x05010400","code":"0x00030002"},{"attr":"0x05010400","code":"0x00030004"}]}}"#));
+        assert!(m.ingest(r.clone(), 1).contains(&Notice::Problem));
+        assert_eq!(m.value.messages().len(), 3);
+        assert_eq!(m.key, "0700200000020025");
+        m.ack();
+        for delta in [
+            r#"{"print":{"mc_percent":50,"print_error":0}}"#,
+            r#"{"print":{"gcode_state":"RUNNING","err2":{"err_code":0}}}"#,
+            r#"{"print":{"hms":null}}"#,
+            r#"{"print":{"hms":[{}]}}"#,
+            r#"{"print":{"hms":[{"attr":117448704,"code":131109}]}}"#,
+        ] {
+            assert!(r.update(delta.as_bytes()));
+            assert!(m.ingest(r.clone(), 2).is_empty());
+            assert_eq!((m.label(), m.rank()), ("设备告警", 4));
+            assert!(m.acknowledged);
+        }
+        assert_eq!(m.tick(3600, true), None);
+        assert!(r.update(br#"{"print":{"hms":[{"attr":"0x05010400","code":"0x00030002"}]}}"#));
+        assert!(m.ingest(r.clone(), 3601).contains(&Notice::Recovered));
+        assert_eq!((m.label(), m.rank()), ("打印中", 2));
+        assert_eq!(r.maintenance().len(), 1);
+        assert!(m.ingest(r.clone(), 3602).is_empty());
+        assert!(r.update(AMS));
+        assert_eq!(m.ingest(r.clone(), 3603), [Notice::Problem]);
+        assert!(!m.acknowledged);
+        assert!(r.update(CLEAR));
+        assert_eq!(m.ingest(r, 3604), [Notice::Recovered]);
+    }
+
+    #[test]
+    fn standalone_error_deltas_are_delivered_in_both_directions() {
+        let mut r = Reading::default();
+        assert!(r.update(br#"{"print":{"err2":{"err_code":117473297}}}"#));
+        assert_eq!(r.problem().unwrap().0, 4);
+        assert!(r.update(br#"{"print":{"err2":{"err_code":0}}}"#));
+        assert_eq!(r.problem(), None);
+        assert!(r.update(br#"{"print":{"print_error":117473297}}"#));
+        assert!(r.update(br#"{"print":{"print_error":"0"}}"#));
+        assert_eq!(r.problem(), None);
+    }
+
+    #[test]
+    fn clearing_one_source_does_not_silence_independent_alarms() {
+        let mut r = running();
+        r.update(AMS);
+        r.update(br#"{"print":{"print_error":117473297,"err2":{"err_code":117473297},"mc_print_error_code":17,"ap_err":117473297}}"#);
+        r.update(br#"{"print":{"err2":{"err_code":"0x0"}}}"#);
+        assert_eq!(r.error, 0);
+        assert_eq!(r.problem().unwrap().1, "00000011 07008011 0700200000020025");
+        r.update(CLEAR);
+        assert_eq!(r.problem().unwrap().1, "00000011 07008011");
+        r.update(br#"{"print":{"ap_err":0,"mc_print_error_code":0}}"#);
+        assert_eq!(r.problem(), None);
+    }
+
+    #[test]
+    fn fresh_error_beats_clear_and_unrelated_zero() {
+        let mut r = running();
+        r.update(br#"{"print":{"print_error":117473297,"err2":{"err_code":117473297}}}"#);
+        r.update(br#"{"print":{"print_error":0,"err2":{"err_code":117473297}}}"#);
+        r.update(br#"{"print":{"print_error":0,"hms":[],"mc_percent":55}}"#);
+        assert_eq!(r.problem().unwrap().1, "07008011");
+        r.update(br#"{"print":{"err2":{"err_code":0},"gcode_state":"PAUSE"}}"#);
+        assert_eq!(r.problem().unwrap().1, "PAUSE");
+        r.update(br#"{"print":{"gcode_state":"RUNNING"}}"#);
+        assert_eq!(r.problem(), None);
+    }
+
+    #[test]
+    fn reconnect_keeps_alarms_until_each_source_updates() {
+        let mut r = running();
+        r.update(AMS);
+        r.update(br#"{"print":{"print_error":117473297,"mc_print_error_code":117473297}}"#);
+        let mut m = Monitor::default();
+        m.ingest(r.clone(), 1);
+        m.disconnect("offline".into(), 2);
+        assert_eq!(m.tick(32, true), Some(Notice::Problem));
+        assert_eq!(m.rank(), 4);
+        let mut retry = m.value.pending_alarms();
+        assert!(!retry.update(
+            br#"{"print":{"command":"other","gcode_state":"RUNNING","hms":[],"print_error":0}}"#
+        ));
+        assert!(retry.update(br#"{"print":{"gcode_state":"RUNNING","hms":[{}]}}"#));
+        assert!(retry.awaiting_hms);
+        assert_eq!(retry.problem(), r.problem());
+        assert!(!m.ingest(retry.clone(), 33).contains(&Notice::Recovered));
+        retry.update(br#"{"print":{"mc_print_error_code":0}}"#);
+        assert_eq!(retry.problem().unwrap().1, "0700200000020025");
+        retry.update(AMS);
+        assert!(!retry.awaiting_hms);
+        assert_eq!(retry.problem().unwrap().0, 4);
+        retry.update(CLEAR);
+        assert_eq!(m.ingest(retry, 34), [Notice::Recovered]);
+    }
+
+    #[test]
+    fn acknowledged_alarm_does_not_hide_another_hms() {
+        let mut r = running();
+        let mut m = Monitor::default();
+        r.update(AMS);
+        m.ingest(r.clone(), 1);
+        m.ack();
+        r.update(br#"{"print":{"hms":[{},{"attr":1,"code":131073}]}}"#);
+        assert_eq!(m.ingest(r.clone(), 2), [Notice::Problem]);
+        assert!(!m.acknowledged);
+        assert_eq!(m.key, "0000000100020001 0700200000020025");
+        r.update(br#"{"print":{"hms":[{"attr":1,"code":131073}]}}"#);
+        assert!(!m.ingest(r, 3).contains(&Notice::Recovered));
+        assert_eq!(m.key, "0000000100020001");
+        assert_eq!(m.rank(), 4);
+    }
+
     #[test]
     fn service_is_not_failure() {
         let mut m = Monitor::default();
