@@ -8,6 +8,11 @@ struct MonitorRow: Identifiable {
     private var lastIssue: String?
     private var running = false
 
+    init(id: UUID, name: String) {
+        self.id = id
+        self.name = name
+    }
+
     var live: Bool { link == .live }
     var title: String {
         if live { return reading.title }
@@ -16,6 +21,7 @@ struct MonitorRow: Identifiable {
     var problem: String? {
         if live { return reading.title == "已取消" ? nil : reading.issue }
         switch link {
+        case .connecting, .waiting: return lastIssue
         case .auth, .denied, .trust: return link.hint
         case .stale, .offline, .malformed, .wifi:
             return running ? "任务进行中，打印机上报已中断" : nil
