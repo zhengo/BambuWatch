@@ -25,19 +25,28 @@ xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios1
     -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -module-cache-path "$PWD/macOS/.build/cache" \
     iOS/PrintDeck/{SampleData,Transport,MQTT}.swift
 echo "iOS shared source check passed"
-touch "$work/entry.txt"
-if ! open -W -n --stdout "$work/entry.txt" "$app" --args --check-menu; then
-    grep -E '^(STATUS |MENU )' "$work/entry.txt" || true
-    exit 4
-fi
-grep -E '^(STATUS |MENU )' "$work/entry.txt" || true
-grep -qx BAMBUWATCH_MENU_OK "$work/entry.txt" || { echo 'Menu verification failed' >&2; exit 4; }
-echo "Launch Services: menu opened and closed"
+# Keep Launch Services and stdout paths short even for deeply nested checkouts.
+# Test the archive after extraction, as a user would open the app from Finder.
+stage=$(mktemp -d /tmp/BambuWatch.XXXXXXXX)
+trap 'if [[ "$stage" == /tmp/BambuWatch.???????? ]]; then rm -rf -- "$stage"; fi' EXIT
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 name="BambuWatch-macOS-$version-$arch-${revision:0:12}"
+ditto -c -k --keepParent --norsrc "$app" "$stage/$name.zip"
+unzip -tq "$stage/$name.zip"
+ditto -x -k "$stage/$name.zip" "$stage/unpacked"
+unpacked="$stage/unpacked/BambuWatch.app"
+codesign --verify --strict --deep "$unpacked"
+cmp "$app/Contents/MacOS/BambuWatch" "$unpacked/Contents/MacOS/BambuWatch"
+touch "$stage/entry.txt"
+if ! open -W -n --stdout "$stage/entry.txt" "$unpacked" --args --check-menu; then
+    grep -E '^(STATUS |MENU )' "$stage/entry.txt" || true
+    exit 4
+fi
+grep -E '^(STATUS |MENU )' "$stage/entry.txt" || true
+grep -qx BAMBUWATCH_MENU_OK "$stage/entry.txt" || { echo 'Menu verification failed' >&2; exit 4; }
+echo "Launch Services: menu opened and closed"
 mkdir -p macOS/output
-ditto -c -k --keepParent --norsrc "$app" "macOS/output/$name.zip"
+cp "$stage/$name.zip" "macOS/output/$name.zip"
 cd macOS/output
 shasum -a 256 "$name.zip" | tee "$name.zip.sha256"
-unzip -tq "$name.zip"
 echo "Local acceptance build only. Ad hoc, not notarized."
