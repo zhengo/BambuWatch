@@ -8,6 +8,7 @@ final class BambuWatch: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUs
     private let monitor = Monitor()
     private let popover = NSPopover()
     private var item: NSStatusItem!
+    private var toggles = 0
     private let checking = CommandLine.arguments.contains("--check-menu")
 
     static func main() {
@@ -30,7 +31,7 @@ final class BambuWatch: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUs
         monitor.didChange = { [weak self] in self?.updateIcon() }
         updateIcon()
         if checking {
-            DispatchQueue.main.async { self.verifyEntry() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { self.verifyEntry() }
         } else {
             UNUserNotificationCenter.current().delegate = self
             monitor.start()
@@ -48,6 +49,7 @@ final class BambuWatch: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUs
     }
 
     @objc private func toggle() {
+        if checking { toggles += 1 }
         if popover.isShown { popover.performClose(nil); return }
         guard let button = item.button else { return }
         if !checking { monitor.refreshPermission() }
@@ -56,8 +58,10 @@ final class BambuWatch: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUs
         let controller = NSHostingController(rootView: panel)
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController = controller
-        NSApp.activate(ignoringOtherApps: true)
+        let size = controller.view.fittingSize
+        popover.contentSize = NSSize(width: 366, height: max(320, ceil(size.height)))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -69,13 +73,32 @@ final class BambuWatch: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUs
     private func verifyEntry() {
         guard Bundle.main.bundleIdentifier == "org.bambuwatch.mac",
               Identity.anchors.count == 5, let button = item.button else { exit(3) }
+        print("STATUS window=\(button.window != nil) width=\(Int(button.bounds.width))")
+        fflush(stdout)
         button.performClick(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-            guard self.popover.isShown, let view = self.popover.contentViewController?.view,
-                  view.window?.isVisible == true, view.bounds.width > 300, view.bounds.height > 200 else { exit(4) }
-            button.performClick(nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                guard !self.popover.isShown, self.popover.contentViewController == nil else { exit(5) }
+        inspectMenu(open: true, attempts: 15)
+    }
+
+    private func inspectMenu(open: Bool, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            let view = self.popover.contentViewController?.view
+            let size = view?.bounds.size ?? .zero
+            let visible = view?.window?.isVisible == true
+            let shown = self.popover.isShown
+            let ready = open
+                ? self.toggles == 1 && shown && visible && size.width > 300 && size.height > 200
+                : self.toggles == 2 && !shown && view == nil
+            if !ready && attempts > 0 {
+                self.inspectMenu(open: open, attempts: attempts - 1)
+                return
+            }
+            print("MENU clicks=\(self.toggles) shown=\(shown) visible=\(visible) size=\(Int(size.width))x\(Int(size.height))")
+            fflush(stdout)
+            guard ready else { exit(open ? 4 : 5) }
+            if open {
+                self.item.button?.performClick(nil)
+                self.inspectMenu(open: false, attempts: 15)
+            } else {
                 print("BAMBUWATCH_MENU_OK")
                 fflush(stdout)
                 NSApp.terminate(nil)

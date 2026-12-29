@@ -26,7 +26,11 @@ xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios1
     iOS/PrintDeck/{SampleData,Transport,MQTT}.swift
 echo "iOS shared source check passed"
 touch "$work/entry.txt"
-open -W -n --stdout "$work/entry.txt" "$app" --args --check-menu
+if ! open -W -n --stdout "$work/entry.txt" "$app" --args --check-menu; then
+    grep -E '^(STATUS |MENU )' "$work/entry.txt" || true
+    exit 4
+fi
+grep -E '^(STATUS |MENU )' "$work/entry.txt" || true
 grep -qx BAMBUWATCH_MENU_OK "$work/entry.txt" || { echo 'Menu verification failed' >&2; exit 4; }
 echo "Launch Services: menu opened and closed"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
