@@ -1,7 +1,5 @@
 name: macOS menu bar checks
 on:
-  push:
-    branches: ['feature/macos-menubar']
   pull_request:
     paths:
       - 'macOS/**'
@@ -16,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-check-${{ github.head_ref || github.ref_name }}
+  group: macos-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -27,6 +25,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Build app, check shared iPhone modules and launch status item
         run: bash macOS/verify.sh
