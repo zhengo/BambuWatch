@@ -69,7 +69,15 @@
 
 **[iPhone 版源码和构建说明](iOS/README.md)** 已支持在同一局域网内查看状态、进度、温度和提醒，按状态或名称排序。支持单路查看、多机平铺、横竖屏切换、点按放大、单路重试和双向扫码。退出监控、切入后台或达到两分钟时限会关闭视频。**尚未在 App Store 上架。**
 
-macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中，尚未发布。
+| 平台 | 进展与入口 |
+| --- | --- |
+| Windows 11 x64 | [1.6.6 正式版](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6)，可下载通用便携包 |
+| iPhone | [源码与构建说明](iOS/README.md)，暂未上架 |
+| macOS（Mac 版） | [菜单栏版开发中](macOS/README.md)，待实机验收，暂不提供下载 |
+| Android（安卓） | 开发中，尚未发布 |
+| HarmonyOS（原生鸿蒙） | 开发中，尚未发布 |
+
+各平台在同一仓库维护，独立构建和发布。Windows 的机型验证结论不自动适用于其他平台。
 
 ## 使用边界和故障排查
 
