@@ -2,7 +2,7 @@
 
 ## 1.6.7
 
-正式发布 · 2026-12-29 · Windows · [托盘悬浮面板与告警修复](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7)
+正式发布 · 2026-12-29 · Windows · [托盘悬浮面板与告警修复](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7 "GitHub Release 502275400")
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7) · [机型兼容性](docs/compatibility.md)
 
@@ -17,7 +17,7 @@
 
 ## 1.6.6
 
-正式发布 · 2026-12-28 · Windows · [紧凑面板与双向扫码更新](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6)
+正式发布 · 2026-12-28 · Windows · [紧凑面板与双向扫码更新](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6 "GitHub Release 500587161")
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6) · [机型兼容性](docs/compatibility.md)
 
@@ -34,7 +34,7 @@
 
 ## 1.6.4
 
-正式发布 · 2026-12-25 · Windows · [多机监控与 GPU 硬件解码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)
+正式发布 · 2026-12-25 · Windows · [多机监控与 GPU 硬件解码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4 "GitHub Release 497123121")
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)
 
@@ -56,7 +56,7 @@
 
 ## 1.6.1
 
-正式发布 · 2026-12-25 · Windows · [多机平铺监控与双向扫码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.1)
+正式发布 · 2026-12-25 · Windows · [多机平铺监控与双向扫码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.1 "GitHub Release 497079440")
 
 - 全部监控改为浅薄荷色背景和白色卡片。相机连接中或暂时无法显示画面时显示竹哨图标与原因，可单独重试。
 - 根据设备数量和屏幕比例选择行列并居中末行。较小画面降低预览分辨率和刷新频率，全屏优先显示选中设备。
@@ -102,7 +102,7 @@
 
 ## 1.2.0
 
-正式发布 · 2026-12-25 · Windows · [按需查看相机与预计完成时间](https://github.com/zhengo/BambuWatch/releases/tag/v1.2.0)
+正式发布 · 2026-12-25 · Windows · [按需查看相机与预计完成时间](https://github.com/zhengo/BambuWatch/releases/tag/v1.2.0 "GitHub Release 496890817")
 
 - 多机概览增加独立的摄像机按钮，设备详情增加「查看实时画面」。一次只连接选中的打印机，离开预览即断开。
 - 托盘提示从剩余分钟改为预计完成时刻，区分今天、明天、后天和更长任务。概览和详情同步显示，暂停或离线时不预测完成时间。

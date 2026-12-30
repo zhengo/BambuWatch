@@ -15,7 +15,8 @@
             "Windows": "已验"
           },
           "actual": "1.6.7",
-          "updated": "2026-12-29"
+          "updated": "2026-12-29",
+          "proof": "CHANGELOG.md#167"
         },
         {
           "id": "G05",
@@ -86,7 +87,8 @@
             "Windows"
           ],
           "actual": "1.6.7",
-          "updated": "2026-12-29"
+          "updated": "2026-12-29",
+          "proof": "Release-502275400"
         },
         {
           "id": "v1.6.6",
@@ -96,7 +98,8 @@
             "Windows"
           ],
           "actual": "1.6.6",
-          "updated": "2026-12-28"
+          "updated": "2026-12-28",
+          "proof": "Release-500587161"
         },
         {
           "id": "v1.6.4",
@@ -106,7 +109,8 @@
             "Windows"
           ],
           "actual": "1.6.4",
-          "updated": "2026-12-25"
+          "updated": "2026-12-25",
+          "proof": "Release-497123121"
         },
         {
           "id": "v1.6.1",
@@ -116,7 +120,8 @@
             "Windows"
           ],
           "actual": "1.6.1",
-          "updated": "2026-12-25"
+          "updated": "2026-12-25",
+          "proof": "Release-497079440"
         },
         {
           "id": "v1.2.0",
@@ -126,7 +131,8 @@
             "Windows"
           ],
           "actual": "1.2.0",
-          "updated": "2026-12-25"
+          "updated": "2026-12-25",
+          "proof": "Release-496890817"
         }
       ]
     }
