@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "sources": {
+    "features": {
+      "path": "docs/FEATURES.md",
+      "rows": [
+        {
+          "id": "BW-WIN-002",
+          "title": "托盘悬停 150 毫秒显示打印状态",
+          "status": "已验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "已验"
+          },
+          "actual": "1.6.7",
+          "updated": "2026-12-29"
+        },
+        {
+          "id": "G05",
+          "title": "macOS 菜单栏草稿与跨端兼容性核对",
+          "status": "暂缓",
+          "platforms": [
+            "macOS",
+            "iPhone",
+            "Windows"
+          ],
+          "checks": {
+            "macOS": "待验",
+            "iPhone": "待验",
+            "Windows": "待验"
+          },
+          "updated": "2026-12-30"
+        }
+      ]
+    },
+    "bugs": {
+      "path": "docs/BUGS.md",
+      "rows": [
+        {
+          "id": "BW-WIN-001",
+          "title": "告警解除后托盘可能仍显示红色",
+          "status": "待验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "待验"
+          },
+          "actual": "1.6.7",
+          "updated": "2026-12-29"
+        }
+      ]
+    },
+    "decisions": {
+      "path": "docs/DECISIONS.md",
+      "rows": [
+        {
+          "id": "BW-WIN-001",
+          "title": "按设备明确的解除信号更新对应告警",
+          "status": "已决定",
+          "platforms": [
+            "Windows"
+          ]
+        },
+        {
+          "id": "G05",
+          "title": "菜单栏客户端独立构建，Apple 两端分别验收",
+          "status": "已决定",
+          "platforms": [
+            "macOS",
+            "iPhone"
+          ]
+        }
+      ]
+    },
+    "releases": {
+      "path": "CHANGELOG.md",
+      "rows": [
+        {
+          "id": "windows/v1.6.7",
+          "title": "托盘悬浮面板与告警修复",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.6.7",
+          "updated": "2026-12-29"
+        },
+        {
+          "id": "v1.6.6",
+          "title": "紧凑面板与双向扫码更新",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.6.6",
+          "updated": "2026-12-28"
+        },
+        {
+          "id": "v1.6.4",
+          "title": "多机监控与 GPU 硬件解码",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.6.4",
+          "updated": "2026-12-25"
+        },
+        {
+          "id": "v1.6.1",
+          "title": "多机平铺监控与双向扫码",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.6.1",
+          "updated": "2026-12-25"
+        },
+        {
+          "id": "v1.2.0",
+          "title": "按需查看相机与预计完成时间",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.2.0",
+          "updated": "2026-12-25"
+        }
+      ]
+    }
+  }
+}
