@@ -20,7 +20,7 @@ VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 RELEASE = re.compile(
     r"正式发布 · (\d{4}-\d{2}-\d{2}) · (\w+) · \[([^\]]+)\]"
     r"\(https://github\.com/zhengo/BambuWatch/releases/tag/((?:[a-z]+/)?v("
-    + VERSION + r"))\)"
+    + VERSION + r')) "GitHub Release ([1-9][0-9]{0,18})"\)'
 )
 
 
@@ -38,6 +38,8 @@ def records(kind, text):
     header = ["编号", "标题", "状态", "平台"]
     if kind != "decisions":
         header.extend(["各端验收", "实际版本", "更新日期"])
+    if kind == "features":
+        header.append("验收记录")
     start = text.index("\n|") + 1
     first, rule, *body = text[start:].split("\n\n", 1)[0].splitlines()
     require(cells(first) == header and cells(rule) == ["---"] * len(header), "公开表头不匹配")
@@ -51,7 +53,7 @@ def records(kind, text):
         require(state in ({"已决定"} if kind == "decisions" else STATES), "状态无效")
         row = dict(id=key, title=title, status=state, platforms=platforms)
         if kind != "decisions":
-            checks, version, updated = fields[4:]
+            checks, version, updated = fields[4:7]
             pairs = [entry.split("=") for entry in checks.split("、")]
             require(len(pairs) == len(platforms) and all(len(p) == 2 for p in pairs), "验收项缺失")
             row["checks"] = dict(pairs)
@@ -65,6 +67,10 @@ def records(kind, text):
                 row["actual"] = version
             if updated != "—":
                 row["updated"] = date.fromisoformat(updated).isoformat()
+            if kind == "features" and (state == "已验收" or fields[7] != "—"):
+                proof = "CHANGELOG.md#" + version.replace(".", "")
+                require("actual" in row and fields[7] == f"[交付记录](../{proof})", "请核对验收记录")
+                row["proof"] = proof
         yield row
 
 
@@ -76,10 +82,11 @@ def releases(text):
         if line.startswith("正式发布"):
             match = RELEASE.fullmatch(line)
             require(match, "发布行格式错误")
-            published, platform, title, tag, version = match.groups()
+            published, platform, title, tag, version, release_id = match.groups()
             require(version == section and platform in PLATFORMS, "标签与版本或平台不匹配")
             yield dict(id=tag, title=title, status="已发布", platforms=[platform],
-                       actual=version, updated=date.fromisoformat(published).isoformat())
+                       actual=version, updated=date.fromisoformat(published).isoformat(),
+                       proof="Release-" + release_id)
 
 
 def generate():
@@ -88,9 +95,16 @@ def generate():
         text = (ROOT / path).read_text(encoding="utf-8")
         rows = list(releases(text) if kind == "releases" else records(kind, text))
         require(rows and len({row["id"] for row in rows}) == len(rows), f"{path} 为空或有重复编号")
+        if kind == "releases":
+            require(len({row["proof"] for row in rows}) == len(rows), "发布证据编号重复")
         for row in rows:
             require(re.fullmatch(r"[一-鿿A-Za-z0-9 ，、]{1,60}", row["title"]), "请核实公开短标题")
         sources[kind] = {"path": path, "rows": rows}
+    log = (ROOT / SOURCES["releases"]).read_text(encoding="utf-8")
+    for item in sources["features"]["rows"]:
+        if "proof" in item:
+            section = log.partition(f"\n## {item['actual']}\n")[2].split("\n## ", 1)[0]
+            require(f"| [{item['id']}](docs/FEATURES.md#" in section, "版本记录中缺少对应交付编号")
     return json.dumps({"schemaVersion": 1, "sources": sources}, ensure_ascii=False, indent=2) + "\n"
 
 
