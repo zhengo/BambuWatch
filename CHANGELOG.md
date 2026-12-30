@@ -2,13 +2,22 @@
 
 ## 1.6.7
 
+正式发布 · 2026-12-29 · Windows · [托盘悬浮面板与告警修复](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7)
+
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7) · [机型兼容性](docs/compatibility.md)
+
+| 交付编号 | 平台与实际版本 | 源码提交 | 验收结论 |
+| --- | --- | --- | --- |
+| [BW-WIN-002](docs/FEATURES.md#bw-win-002) | Windows 11 x64 1.6.7 | [141a1df](https://github.com/zhengo/BambuWatch/commit/141a1df3a904afacac8155c75709a967299b6da2) | 悬浮面板体验已验收，正式包已发布并回读校验 |
+| [BW-WIN-001](docs/BUGS.md#bw-win-001) | Windows 11 x64 1.6.7 | [141a1df](https://github.com/zhengo/BambuWatch/commit/141a1df3a904afacac8155c75709a967299b6da2) | 修复随本版发布，离线回归通过，实机解除及复发提醒待验 |
 
 - 托盘图标改用竹哨悬浮面板。停留 150 毫秒触发，图标内小幅移动不会重新计时。面板按屏幕空间展示多台设备的状态、进度和预计完成时间，空间不足时提示剩余台数。
 - 修复同一打印错误在多个字段中残留、仅含告警解除信息的报告被忽略等问题。只有进度变化时，保留仍未确认解除的告警。
 - 设备详情增加「重连核对告警」。仅对已确认且符合条件的单条 AMS 进料阻力告警提供「本机标记已处理」。本机标记不会清除打印机上的故障，后续明确上报同一问题时会再次提醒。
 
 ## 1.6.6
+
+正式发布 · 2026-12-28 · Windows · [紧凑面板与双向扫码更新](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6)
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.6/BambuWatch-v1.6.6-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.6) · [机型兼容性](docs/compatibility.md)
 
@@ -24,6 +33,8 @@
 - 电脑发给手机仍需在电脑点击「允许」。
 
 ## 1.6.4
+
+正式发布 · 2026-12-25 · Windows · [多机监控与 GPU 硬件解码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)
 
 [Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/v1.6.4/BambuWatch-v1.6.4-win-x64.zip) · [发布说明和校验文件](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.4)
 
@@ -44,6 +55,8 @@
 - 限制每路解码并行数并简化视频缩放计算。可选的本机性能计数仅在使用 --measure 启动后的十分钟内生效，默认关闭，不保存视频或连接内容。
 
 ## 1.6.1
+
+正式发布 · 2026-12-25 · Windows · [多机平铺监控与双向扫码](https://github.com/zhengo/BambuWatch/releases/tag/v1.6.1)
 
 - 全部监控改为浅薄荷色背景和白色卡片。相机连接中或暂时无法显示画面时显示竹哨图标与原因，可单独重试。
 - 根据设备数量和屏幕比例选择行列并居中末行。较小画面降低预览分辨率和刷新频率，全屏优先显示选中设备。
@@ -88,6 +101,8 @@
 - 数字键盘入口仅显示测试说明，反向接收模块只在隔离测试构建启用。
 
 ## 1.2.0
+
+正式发布 · 2026-12-25 · Windows · [按需查看相机与预计完成时间](https://github.com/zhengo/BambuWatch/releases/tag/v1.2.0)
 
 - 多机概览增加独立的摄像机按钮，设备详情增加「查看实时画面」。一次只连接选中的打印机，离开预览即断开。
 - 托盘提示从剩余分钟改为预计完成时刻，区分今天、明天、后天和更长任务。概览和详情同步显示，暂停或离线时不预测完成时间。
