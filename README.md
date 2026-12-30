@@ -1,6 +1,6 @@
 # 竹哨 BambuWatch
 
-一台电脑，同时看多台拓竹 3D 打印机。把鼠标移到 Windows 托盘图标上，就能看到哪台快完成、哪台需要处理。需要看现场时，再打开单路相机或平铺全部画面。
+把鼠标停在 Windows 托盘图标上，就能看到哪台拓竹打印机快打完了、哪台需要处理。竹哨通过局域网只读监控多台设备，需要时可打开单台相机或平铺全部画面。
 
 **目前仅拓竹 H2D Pro 经过实机验证。** 其他拓竹机型尚未验证，暂不支持其他品牌。竹哨是独立开源项目，与拓竹官方无隶属关系。
 
@@ -92,3 +92,10 @@ macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中�
 [详细使用说明](packaging/使用说明.txt) · [第三方声明](packaging/第三方声明.txt) · [反馈问题](https://github.com/zhengo/BambuWatch/issues)
 
 版权所有 © 2026 田正果。竹哨是独立社区项目，与拓竹官方无隶属关系。
+
+<details>
+<summary>项目分享图</summary>
+
+![竹哨项目分享图](docs/project-cover.png)
+
+</details>
