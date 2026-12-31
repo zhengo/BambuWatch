@@ -1,17 +1,6 @@
 use serde_json::Value;
 use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
 
-// H2D Pro feed resistance only: two module families, eight units, four slots.
-fn is_ams_resistance(key: &str) -> bool {
-    let Some(attr) = key.strip_suffix("00020025") else {
-        return false;
-    };
-    attr.len() == 8
-        && attr.as_bytes()[0].is_ascii_hexdigit()
-        && u32::from_str_radix(attr, 16)
-            .is_ok_and(|n| matches!(n.to_be_bytes(), [0x07 | 0x18, 0..=7, 0x20..=0x23, 0]))
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub state: String,
@@ -23,7 +12,6 @@ pub struct Reading {
     pub error: u32,
     pub hms: Vec<String>,
     pub awaiting_hms: bool,
-    pub ams_reported: bool,
     pub live: crate::telemetry::Live,
 }
 pub(crate) fn number(v: &Value) -> Option<u32> {
@@ -58,7 +46,6 @@ impl Reading {
             return false;
         }
         let had_health = self.has_health();
-        self.ams_reported = false;
         if let Some(v) = p["gcode_state"].as_str().filter(|s| !s.is_empty()) {
             if !self.active() && matches!(v, "RUNNING" | "PREPARE") {
                 // A new task must not erase device health and sensor deltas.
@@ -152,8 +139,6 @@ impl Reading {
                 _ => complete = false,
             }
         }
-        // Record actual presence in this packet before merging cached entries.
-        self.ams_reported = next.iter().any(|s| is_ams_resistance(s));
         if complete {
             self.awaiting_hms = false;
         } else {
@@ -240,38 +225,42 @@ impl Reading {
         }
         errors
     }
-    pub fn problem(&self) -> Option<(u8, String)> {
-        let mut codes = self.errors();
-        let mut level = if codes.is_empty() { 0 } else { 4 };
+    fn problems(&self) -> Vec<(u8, String)> {
+        let mut codes: Vec<_> = self.errors().into_iter().map(|s| (4, s)).collect();
         for k in self.hms.iter().filter(|s| !is_service(s) && !is_info(s)) {
-            level = level.max(if k.get(8..12).is_some_and(|x| x <= "0002") {
+            let level = if k.get(8..12).is_some_and(|x| x <= "0002") {
                 4
             } else {
                 3
-            });
-            codes.push(k.clone())
+            };
+            codes.push((level, k.clone()));
         }
-        let paused = matches!(self.state.as_str(), "PAUSE" | "PAUSED");
-        let failed = self.state == "FAILED" && !self.cancelled();
-        if failed || paused {
-            level = level.max(if failed { 4 } else { 3 });
-            // Keep pause/failure transitions distinct even if a warning was already present.
-            codes.insert(
-                0,
-                if failed {
-                    "FAILED".into()
-                } else if let Some(n) = self
-                    .live
-                    .stage
-                    .filter(|&n| crate::telemetry::pause_stage(n))
-                {
-                    format!("PAUSE{n}")
-                } else {
-                    "PAUSE".into()
-                },
-            )
+        // State and hardware codes can clear independently.
+        if self.state == "FAILED" && !self.cancelled() {
+            codes.push((4, "FAILED".into()));
+        } else if matches!(self.state.as_str(), "PAUSE" | "PAUSED") {
+            let reason = self
+                .live
+                .stage
+                .filter(|&n| crate::telemetry::pause_stage(n))
+                .map(|n| format!("PAUSE{n}"))
+                .unwrap_or_else(|| "PAUSE".into());
+            codes.push((3, reason));
         }
-        (level > 0).then(|| (level, codes.join(" ")))
+        codes
+    }
+    #[cfg(test)]
+    pub fn problem(&self) -> Option<(u8, String)> {
+        let problems = self.problems();
+        let level = problems.iter().map(|p| p.0).max()?;
+        Some((
+            level,
+            problems
+                .into_iter()
+                .map(|p| p.1)
+                .collect::<Vec<_>>()
+                .join(" "),
+        ))
     }
     pub fn context(&self) -> String {
         let mut parts = vec![self.phase()];
@@ -288,35 +277,31 @@ impl Reading {
         }
         parts.join(" · ")
     }
-    pub fn messages(&self) -> Vec<(String, String)> {
+    pub fn messages(&self) -> Vec<(String, String, Option<String>)> {
         let mut rows = vec![];
-        if let Some((_, k)) = self.problem() {
-            for code in k.split_whitespace() {
-                if matches!(code, "PAUSE" | "FAILED") && k.contains(' ') {
-                    continue;
-                }
-                let (head, desc) = if code.starts_with("PAUSE") || code == "FAILED" {
-                    ("任务状态".to_owned(), explain(code))
-                } else {
-                    (
-                        format!(
-                            "{}  ·  {code}",
-                            if code.len() == 16 { "HMS" } else { "错误码" }
-                        ),
-                        translation(code),
-                    )
-                };
-                rows.push((head, desc))
-            }
+        for (_, code) in self.problems() {
+            let (head, desc) = if code.starts_with("PAUSE") || code == "FAILED" {
+                ("任务状态".to_owned(), explain(&code))
+            } else {
+                (
+                    format!(
+                        "{}  ·  {code}",
+                        if code.len() == 16 { "HMS" } else { "错误码" }
+                    ),
+                    translation(&code),
+                )
+            };
+            rows.push((head, desc, Some(code)));
         }
         for k in self.hms.iter().filter(|k| is_service(k) || is_info(k)) {
             rows.push((
                 format!("{}  ·  {k}", if is_service(k) { "保养" } else { "提示" }),
                 translation(k),
+                None,
             ))
         }
         if self.cancelled() {
-            rows.push(("任务".into(), "本次打印已取消".into()))
+            rows.push(("任务".into(), "本次打印已取消".into(), None))
         }
         rows
     }
@@ -460,6 +445,35 @@ pub fn translate_history(s: &str) -> String {
     }
     out.replace("设备告警", "设备记录")
 }
+const LINK: &str = "打印中断开连接，请检查网络和设备";
+
+#[derive(Debug)]
+pub struct Alarm {
+    // Unique within a monitor, including a recurrence of exactly the same code.
+    pub id: u64,
+    pub code: String,
+    severity: u8,
+    next: Option<u64>,
+    pub handled: bool,
+}
+impl Alarm {
+    pub fn connection(&self) -> bool {
+        self.code == LINK
+    }
+    pub fn read(&self) -> bool {
+        self.next.is_none()
+    }
+    fn new(id: u64, code: String, severity: u8, now: u64) -> Self {
+        Self {
+            id,
+            code,
+            severity,
+            next: Some(now + 300),
+            handled: false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Monitor {
     pub value: Reading,
@@ -467,12 +481,12 @@ pub struct Monitor {
     pub down: Option<u64>,
     pub reason: String,
     pub severity: u8,
-    pub key: String,
     pub detail: String,
-    pub next: Option<u64>,
-    pub acknowledged: bool,
-    pub ams_handled: bool,
     pub reports: u64,
+    pub alarms: Vec<Alarm>,
+    serial: u64,
+    focus: Option<u64>,
+    recheck: bool,
 }
 #[derive(Debug, PartialEq)]
 pub enum Notice {
@@ -514,49 +528,115 @@ impl Monitor {
             1
         }
     }
-    fn set_alarm(&mut self, sev: u8, key: String, now: u64) -> Option<Notice> {
-        if self.key == key && self.severity == sev {
-            return None;
+    pub fn current(&self) -> Option<&Alarm> {
+        self.alarms.iter().find(|a| Some(a.id) == self.focus)
+    }
+    pub fn quiet(&self) -> bool {
+        self.severity == 0 && !self.alarms.is_empty()
+    }
+    fn select(&mut self, preferred: Option<u64>) {
+        self.severity = self
+            .alarms
+            .iter()
+            .filter(|a| !a.handled)
+            .map(|a| a.severity)
+            .max()
+            .unwrap_or(0);
+        let primary = self
+            .alarms
+            .iter()
+            .filter(|a| !a.handled)
+            .max_by_key(|a| {
+                (
+                    Some(a.id) == preferred,
+                    !a.read(),
+                    a.severity,
+                    a.code.len() >= 8,
+                    std::cmp::Reverse(a.id),
+                )
+            })
+            .or(self.alarms.first());
+        self.focus = primary.map(|a| a.id);
+        self.detail = primary.map(|a| explain(&a.code)).unwrap_or_default();
+    }
+    pub fn read(&mut self, id: u64) {
+        if let Some(a) = self.alarms.iter_mut().find(|a| a.id == id) {
+            a.next = None;
         }
-        self.ams_handled = false;
-        self.severity = sev;
-        self.detail = explain(&key);
-        self.key = key;
-        self.acknowledged = false;
-        self.next = if sev > 0 { Some(now + 300) } else { None };
-        Some(if sev > 0 {
-            Notice::Problem
-        } else {
-            Notice::Recovered
-        })
+    }
+    pub fn snooze(&mut self, id: u64, now: u64) -> bool {
+        let Some(a) = self.alarms.iter_mut().find(|a| a.id == id && !a.handled) else {
+            return false;
+        };
+        a.next = Some(now + 300);
+        true
+    }
+    pub fn handle(&mut self, id: u64) -> bool {
+        if !self.online() {
+            return false;
+        }
+        let Some(a) = self
+            .alarms
+            .iter_mut()
+            .find(|a| a.id == id && a.read() && !a.handled)
+        else {
+            return false;
+        };
+        a.handled = true;
+        self.select(None);
+        true
     }
     pub fn ingest(&mut self, r: Reading, t: u64) -> Vec<Notice> {
         let old_active = self.value.active();
         let old_label = self.value.label();
         let was = self.online();
-        let same_job = r.file.is_empty() || self.value.file.is_empty() || self.value.file == r.file;
+        let job_changed =
+            (!self.value.file.is_empty() && !r.file.is_empty() && self.value.file != r.file)
+                || (matches!(
+                    self.value.state.as_str(),
+                    "FINISH" | "IDLE" | "FAILED" | "CANCELLED" | "CANCELED"
+                ) && matches!(r.state.as_str(), "PREPARE" | "RUNNING"));
         let maintenance_changed = r.maintenance() != self.value.maintenance();
         self.reports += 1;
         self.value = r;
         self.last = Some(t);
         self.down = None;
         self.reason.clear();
-        let (sev, k) = self.value.problem().unwrap_or_default();
+        // Reconcile exact codes, not one composite string per printer. A partial
+        // clear must not reset the read state of siblings or signal recovery.
+        let mut old = std::mem::take(&mut self.alarms);
+        let had_alarm = !old.is_empty();
+        let serial = self.serial;
+        for (severity, code) in self.value.problems() {
+            let alarm = if !job_changed && let Some(i) = old.iter().position(|a| a.code == code) {
+                old.swap_remove(i)
+            } else {
+                self.serial += 1;
+                Alarm::new(self.serial, code, severity, t)
+            };
+            self.alarms.push(alarm);
+        }
+        let added = self.serial != serial;
+        let recheck = std::mem::take(&mut self.recheck);
         let mut out = vec![];
-        // The local action only quiets a cached copy. A fresh HMS, another
-        // problem or a job/state change must pass through normal alerting.
-        let keep_handled = self.ams_handled
-            && same_job
-            && self.value.state == "RUNNING"
-            && !self.value.ams_reported
-            && k == self.key;
-        if !keep_handled && let Some(n) = self.set_alarm(sev, k, t) {
-            out.push(n)
+        if added || !old.is_empty() || recheck {
+            let preferred = self
+                .alarms
+                .iter()
+                .filter(|a| a.id > serial)
+                .max_by_key(|a| (a.severity, a.code.len() >= 8, std::cmp::Reverse(a.id)))
+                .map(|a| a.id);
+            self.select(preferred);
+            if added || (recheck && self.alarms.iter().any(|a| !a.read())) {
+                out.push(Notice::Problem);
+            } else if had_alarm && self.alarms.is_empty() {
+                out.push(Notice::Recovered);
+            }
         }
         if maintenance_changed && !self.value.maintenance().is_empty() {
             out.push(Notice::Maintenance)
         }
-        if old_active && self.value.state == "FINISH" && sev == 0 {
+        if old_active && self.value.state == "FINISH" && self.alarms.is_empty() {
             out.push(Notice::Complete)
         } else if !was {
             out.push(Notice::Log("监控已连接"))
@@ -566,57 +646,59 @@ impl Monitor {
         out
     }
     pub fn disconnect(&mut self, reason: String, t: u64) {
-        if self.ams_handled {
-            // No local suppression across sessions. Re-evaluate even an
-            // identical key on the next report, retaining the raw HMS.
-            self.ams_handled = false;
-            self.acknowledged = false;
-            self.severity = 4;
-            self.key.clear();
+        if self.down.is_none() {
+            // Invalidate outstanding UI actions even on an automatic reconnect.
+            for a in &mut self.alarms {
+                self.serial += 1;
+                a.id = self.serial;
+                if a.handled {
+                    self.recheck = true;
+                    a.handled = false;
+                    a.next = Some(t + 300);
+                }
+            }
+            self.select(None);
         }
         self.reason = reason;
         self.down.get_or_insert(t);
     }
     pub fn tick(&mut self, t: u64, repeat: bool) -> Option<Notice> {
         if let Some(since) = self.down {
-            if t >= since + 30
-                && self.value.active()
-                && self.key != "打印中断开连接，请检查网络和设备"
+            if t >= since + 30 && self.value.active() && !self.alarms.iter().any(|a| a.code == LINK)
             {
-                return self.set_alarm(
-                    self.severity.max(3),
-                    "打印中断开连接，请检查网络和设备".into(),
-                    t,
-                );
+                self.serial += 1;
+                self.alarms
+                    .insert(0, Alarm::new(self.serial, LINK.into(), 3, t));
+                self.select(Some(self.serial));
+                return Some(Notice::Problem);
             }
         }
-        if !self.acknowledged && self.next.is_some_and(|at| at <= t) && repeat {
-            self.next = Some(t + 300);
-            return Some(Notice::Problem);
+        if repeat {
+            let mut due = None;
+            for a in &mut self.alarms {
+                if a.next.is_some_and(|at| at <= t) && (self.down.is_none() || a.code == LINK) {
+                    a.next = Some(t + 300);
+                    due.get_or_insert(a.id);
+                }
+            }
+            if due.is_some() {
+                self.select(due);
+                return Some(Notice::Problem);
+            }
         }
         None
     }
+    #[cfg(test)]
     pub fn ack(&mut self) {
-        self.next = None;
-        self.acknowledged = true
+        self.read(self.focus.unwrap());
     }
-    pub fn can_handle_ams(&self) -> bool {
-        self.online()
-            && self.value.state == "RUNNING"
-            && !self.value.cancelled()
-            && self.acknowledged
-            && self.severity == 4
-            && is_ams_resistance(&self.key)
+    #[cfg(test)]
+    pub fn acknowledged(&self) -> bool {
+        self.current().is_some_and(Alarm::read)
     }
-    pub fn mark_ams_handled(&mut self) -> bool {
-        if !self.can_handle_ams() {
-            return false;
-        }
-        // Preserve the device record and key until the printer confirms.
-        self.ams_handled = true;
-        self.severity = 0;
-        self.next = None;
-        true
+    #[cfg(test)]
+    pub fn handle_current(&mut self) -> bool {
+        self.handle(self.focus.unwrap())
     }
 }
 #[cfg(test)]
@@ -649,46 +731,42 @@ mod tests {
         let mut m = Monitor::default();
         r.update(AMS);
         m.ingest(r.clone(), 1);
-        assert!(!m.mark_ams_handled());
+        assert!(!m.handle_current());
         m.ack();
         assert_eq!(m.rank(), 4);
-        assert!(m.mark_ams_handled());
+        assert!(m.handle_current());
         assert_eq!((m.label(), m.rank()), ("打印中", 2));
         assert_eq!(m.value.problem().unwrap().1, AMS_RESISTANCE);
         (r, m)
     }
 
     #[test]
-    fn feed_resistance_scope_and_exact_slot_rearm() {
+    fn feed_resistance_exact_slot_rearm() {
         for family in [0x07, 0x18] {
             for unit in 0..8 {
                 for slot in 0x20..=0x23 {
-                    assert!(is_ams_resistance(&format!(
-                        "{family:02X}{unit:02X}{slot:02X}0000020025"
-                    )));
+                    let mut r = running();
+                    r.hms = vec![format!("{family:02X}{unit:02X}{slot:02X}0000020025")];
+                    let mut m = Monitor::default();
+                    m.ingest(r.clone(), 1);
+                    m.ack();
+                    assert!(m.handle_current());
+                    assert!(m.ingest(r, 2).is_empty());
+                    assert!(m.quiet());
                 }
             }
-        }
-        for other in [
-            "1700200000020025",
-            "0708200000020025",
-            "1807240000020025",
-            "0700200100020025",
-            "0700200000020026",
-            "00020025",
-        ] {
-            assert!(!is_ams_resistance(other));
         }
         let (mut r, mut m) = handled_ams();
         r.update(br#"{"print":{"hms":[{"attr":"0x18072300","code":131109}]}}"#);
         assert_eq!(m.ingest(r.clone(), 2), [Notice::Problem]);
-        assert_eq!(m.key, "1807230000020025");
+        assert_eq!(m.value.problem().unwrap().1, "1807230000020025");
         m.ack();
-        assert!(m.mark_ams_handled());
+        assert!(m.handle_current());
         r.update(br#"{"print":{"hms":[{"attr":"0x18072300","code":131110}]}}"#);
         assert_eq!(m.ingest(r, 3), [Notice::Problem]);
+        assert!(!m.handle_current());
         m.ack();
-        assert!(!m.mark_ams_handled());
+        assert!(m.handle_current());
     }
 
     #[test]
@@ -699,13 +777,13 @@ mod tests {
         m.ingest(r.clone(), 1);
         m.ack();
         m.disconnect("offline".into(), 2);
-        assert!(!m.mark_ams_handled());
+        assert!(!m.handle_current());
         let mut r = r.pending_alarms();
         r.update(br#"{"print":{"gcode_state":"RUNNING","mc_percent":45}}"#);
         assert!(!m.ingest(r.clone(), 3).contains(&Notice::Recovered));
         assert!(r.awaiting_hms);
         assert_eq!(m.rank(), 4);
-        assert!(m.mark_ams_handled());
+        assert!(m.handle_current());
         for delta in [
             r#"{"print":{"mc_percent":46}}"#,
             r#"{"print":{"print_error":0}}"#,
@@ -715,13 +793,13 @@ mod tests {
             r.update(delta.as_bytes());
             assert!(m.ingest(r.clone(), 4).is_empty());
             assert_eq!(m.rank(), 2);
-            assert!(m.ams_handled && !m.can_handle_ams());
+            assert!(m.quiet() && !m.handle_current());
             assert_eq!(m.value.messages().len(), 3);
         }
         assert_eq!(m.tick(3600, true), None);
         r.update(br#"{"print":{"hms":[{"attr":"0x05010400","code":"0x00030002"}]}}"#);
         assert!(m.ingest(r.clone(), 3601).contains(&Notice::Recovered));
-        assert!(!m.ams_handled);
+        assert!(!m.quiet());
         assert_eq!(m.value.messages().len(), 1);
         assert!(m.ingest(r.clone(), 3602).is_empty());
         r.update(AMS);
@@ -730,11 +808,93 @@ mod tests {
     }
 
     #[test]
-    fn local_handling_never_suppresses_fresh_or_different_problems() {
+    fn f001_independent_alarms_keep_their_own_timers_and_history() {
+        let mut m = Monitor::default();
+        let mut r = running();
+        r.update(br#"{"print":{"print_error":17,"hms":[{"attr":1,"code":196613}]}}"#);
+        m.ingest(r.clone(), 1);
+        let (one, two) = (m.alarms[0].id, m.alarms[1].id);
+        assert!(!m.handle(one));
+        m.read(one);
+        assert!(m.handle(one));
+        assert_eq!(m.rank(), 3);
+        assert_eq!(m.current().unwrap().id, two);
+        assert_eq!(m.tick(301, true), Some(Notice::Problem));
+        m.read(two);
+        assert_eq!(m.tick(601, true), None);
+        assert!(m.snooze(two, 602));
+        assert_eq!(m.tick(901, true), None);
+        assert_eq!(m.tick(902, true), Some(Notice::Problem));
+        m.read(two);
+        assert!(m.handle(two));
+        assert_eq!(m.rank(), 2);
+        assert_eq!(m.value.messages().len(), 2);
+        for (t, json) in [
+            (903, r#"{"print":{"mc_percent":50}}"#),
+            (
+                904,
+                r#"{"print":{"print_error":17,"hms":[{"attr":1,"code":196613}]}}"#,
+            ),
+            (905, r#"{"print":{"hms":null}}"#),
+            (906, r#"{"print":{"hms":[]}}"#),
+        ] {
+            r.update(json.as_bytes());
+            assert!(m.ingest(r.clone(), t).is_empty());
+            assert!(m.quiet());
+        }
+        r.update(br#"{"print":{"hms":[{"attr":1,"code":196613}]}}"#);
+        assert_eq!(m.ingest(r.clone(), 907), [Notice::Problem]);
+        assert_ne!(m.current().unwrap().id, two);
+        m.read(two);
+        assert!(!m.acknowledged() && !m.handle(two));
+        assert_eq!(m.rank(), 3);
+        r.update(br#"{"print":{"print_error":0}}"#);
+        assert!(m.ingest(r.clone(), 908).is_empty());
+        assert_eq!(m.tick(1207, true), Some(Notice::Problem));
+        r.update(CLEAR);
+        assert_eq!(m.ingest(r, 1208), [Notice::Recovered]);
+    }
+    #[test]
+    fn f001_paused_failed_and_disconnect_do_not_claim_recovery() {
+        let mut m = Monitor::default();
+        let mut r = running();
+        r.update(br#"{"print":{"gcode_state":"PAUSE"}}"#);
+        m.ingest(r.clone(), 1);
+        m.ack();
+        assert!(m.handle_current() && m.quiet());
+        assert_eq!(m.label(), "已暂停");
+        assert!(m.ingest(r.clone(), 2).is_empty());
+        let old = m.current().unwrap().id;
+        m.disconnect("offline".into(), 3);
+        assert!(!m.handle(old));
+        assert_eq!(m.tick(33, true), Some(Notice::Problem));
+        m.ack();
+        assert!(!m.handle_current());
+        assert_eq!(m.label(), "失去连接");
+        assert_eq!(m.tick(333, true), None);
+        assert!(m.ingest(r.clone(), 334).contains(&Notice::Problem));
+        assert!(!m.acknowledged() && !m.handle(old));
+        r.update(br#"{"print":{"gcode_state":"FAILED"}}"#);
+        assert!(m.ingest(r, 335).contains(&Notice::Problem));
+        m.ack();
+        assert!(m.handle_current());
+        assert_eq!(m.label(), "打印失败");
+        assert_eq!(m.rank(), 1);
+    }
+    #[test]
+    fn continuous_reports_do_not_rearm_but_new_faults_do() {
+        let (mut r, mut m) = handled_ams();
         for delta in [
             AMS,
             br#"{"print":{"hms":[{"attr":117448704,"code":131109},{}]}}"#,
-            br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":1,"code":131073}]}}"#,
+        ] {
+            r.update(delta);
+            assert!(m.ingest(r.clone(), 2).is_empty());
+            assert!(m.quiet());
+        }
+        for delta in [
+            br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":1,"code":131073}]}}"#
+                .as_slice(),
             br#"{"print":{"hms":[{"attr":1,"code":131073}]}}"#,
             br#"{"print":{"print_error":117473297}}"#,
             br#"{"print":{"gcode_state":"PAUSE"}}"#,
@@ -744,13 +904,8 @@ mod tests {
             let (mut r, mut m) = handled_ams();
             assert!(r.update(delta));
             assert!(m.ingest(r, 2).contains(&Notice::Problem));
-            assert_eq!(m.rank(), 4);
-            assert!(!m.ams_handled && !m.acknowledged);
+            assert!(m.rank() >= 3 && !m.quiet() && !m.acknowledged());
             assert_eq!(m.tick(302, true), Some(Notice::Problem));
-            m.ack();
-            if m.key != AMS_RESISTANCE {
-                assert!(!m.mark_ams_handled());
-            }
         }
     }
 
@@ -759,7 +914,7 @@ mod tests {
         for clear in [false, true] {
             let (r, mut m) = handled_ams();
             m.disconnect("offline".into(), 2);
-            assert!(!m.ams_handled && !m.can_handle_ams());
+            assert!(!m.quiet() && !m.handle_current());
             assert_eq!(m.rank(), 4);
             let mut next = r.pending_alarms();
             next.update(br#"{"print":{"gcode_state":"RUNNING"}}"#);
@@ -790,7 +945,7 @@ mod tests {
         let mut m = Monitor::default();
         assert!(r.update(AMS));
         assert!(m.ingest(r.clone(), 1).contains(&Notice::Problem));
-        assert_eq!(m.key, "0700200000020025");
+        assert_eq!(m.value.problem().unwrap().1, "0700200000020025");
         m.ack();
         assert!(r.update(CLEAR), "MQTT would drop the last HMS clear");
         assert_eq!(m.ingest(r, 2), [Notice::Recovered]);
@@ -804,7 +959,7 @@ mod tests {
         assert!(r.update(br#"{"print":{"hms":[{"attr":117448704,"code":131109},{"attr":"0x05010400","code":"0x00030002"},{"attr":"0x05010400","code":"0x00030004"}]}}"#));
         assert!(m.ingest(r.clone(), 1).contains(&Notice::Problem));
         assert_eq!(m.value.messages().len(), 3);
-        assert_eq!(m.key, "0700200000020025");
+        assert_eq!(m.value.problem().unwrap().1, "0700200000020025");
         m.ack();
         for delta in [
             r#"{"print":{"mc_percent":50,"print_error":0}}"#,
@@ -816,7 +971,7 @@ mod tests {
             assert!(r.update(delta.as_bytes()));
             assert!(m.ingest(r.clone(), 2).is_empty());
             assert_eq!((m.label(), m.rank()), ("设备告警", 4));
-            assert!(m.acknowledged);
+            assert!(m.acknowledged());
         }
         assert_eq!(m.tick(3600, true), None);
         assert!(r.update(br#"{"print":{"hms":[{"attr":"0x05010400","code":"0x00030002"}]}}"#));
@@ -826,7 +981,7 @@ mod tests {
         assert!(m.ingest(r.clone(), 3602).is_empty());
         assert!(r.update(AMS));
         assert_eq!(m.ingest(r.clone(), 3603), [Notice::Problem]);
-        assert!(!m.acknowledged);
+        assert!(!m.acknowledged());
         assert!(r.update(CLEAR));
         assert_eq!(m.ingest(r, 3604), [Notice::Recovered]);
     }
@@ -906,11 +1061,14 @@ mod tests {
         m.ack();
         r.update(br#"{"print":{"hms":[{},{"attr":1,"code":131073}]}}"#);
         assert_eq!(m.ingest(r.clone(), 2), [Notice::Problem]);
-        assert!(!m.acknowledged);
-        assert_eq!(m.key, "0000000100020001 0700200000020025");
+        assert!(!m.acknowledged());
+        assert_eq!(
+            m.value.problem().unwrap().1,
+            "0000000100020001 0700200000020025"
+        );
         r.update(br#"{"print":{"hms":[{"attr":1,"code":131073}]}}"#);
         assert!(!m.ingest(r, 3).contains(&Notice::Recovered));
-        assert_eq!(m.key, "0000000100020001");
+        assert_eq!(m.value.problem().unwrap().1, "0000000100020001");
         assert_eq!(m.rank(), 4);
     }
 
@@ -959,8 +1117,9 @@ mod tests {
     fn pause_reason_is_specific() {
         let mut r = running();
         r.update(br#"{"print":{"gcode_state":"PAUSE","print_error":117473297}}"#);
-        assert_eq!(r.messages().len(), 1);
+        assert_eq!(r.messages().len(), 2);
         assert!(r.messages()[0].1.contains("耗材用尽"));
+        assert!(r.messages()[1].1.contains("暂停"));
         r.update(br#"{"print":{"gcode_state":"FAILED","print_error":0}}"#);
         assert!(r.messages()[0].1.contains("未上报具体原因"));
     }

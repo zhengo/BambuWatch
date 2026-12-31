@@ -123,11 +123,11 @@ fn tray_alarm_tracks_each_printer_until_last_clear() {
     slots[1].monitor.ingest(second.clone(), 1);
     slots[0].monitor.ack();
     assert_eq!(tray_rank(&slots), 4);
-    assert!(slots[0].monitor.mark_ams_handled());
+    assert!(slots[0].monitor.handle_current());
     assert_eq!(slots[0].monitor.rank(), 2);
     assert_eq!(tray_rank(&slots), 4);
     slots[0].monitor.ingest(first.clone(), 2);
-    assert_eq!(slots[0].monitor.rank(), 4);
+    assert_eq!(slots[0].monitor.rank(), 2);
     first.update(br#"{"print":{"hms":[]}}"#);
     slots[0].monitor.ingest(first, 2);
     assert_eq!(slots[0].monitor.rank(), 2);
@@ -635,13 +635,27 @@ impl App {
                     self.act(action)
                 }
             }
+            WM_LBUTTONDOWN => self.alarm_press = self.hit(l),
             WM_LBUTTONUP => {
+                let pressed = self.alarm_press.take();
                 #[cfg(all(
                     feature = "pairing",
                     not(any(feature = "simulation", feature = "lab", feature = "scan"))
                 ))]
                 let armed = self.transfer.pressed.take();
                 if let Some(a) = self.hit(l) {
+                    // A refresh between down and up can move the alarm, even
+                    // when the two buttons have the exact same screen bounds.
+                    if (matches!(
+                        a,
+                        OpenAlarm(_) | Inspect(_) | Handle(_) | ReadAlarm(_) | Snooze(_)
+                    ) || matches!(
+                        pressed,
+                        Some(OpenAlarm(_) | Inspect(_) | Handle(_) | ReadAlarm(_) | Snooze(_))
+                    )) && pressed != Some(a)
+                    {
+                        return Some(0);
+                    }
                     #[cfg(all(
                         feature = "pairing",
                         not(any(feature = "simulation", feature = "lab", feature = "scan"))
@@ -1105,6 +1119,70 @@ fn standard_device_toolbar_keeps_monitor_controls_and_idle_receive_action() {
             }
         }
         DeleteObject(a.edit_brush);
+        DestroyWindow(h);
+    }
+}
+
+#[test]
+fn f001_native_click_close_timeout_and_mid_click_replacement() {
+    use crate::preview::{alarm_app, render_with_hits};
+    unsafe {
+        let h = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("BW test"),
+            WS_POPUP,
+            0,
+            0,
+            W,
+            H,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!h.is_null());
+        for case in 0..4 {
+            let mut a = alarm_app();
+            a.hwnd = h;
+            a.hits = render_with_hits(&a, "alarm-win");
+            let point = if case == 0 {
+                (18 << 16) | 290
+            } else {
+                (48 << 16) | 128
+            };
+            if case == 1 {
+                a.card.started = GetTickCount64().saturating_sub(8100);
+                a.message(WM_TIMER, 2, 0);
+            } else {
+                a.message(WM_LBUTTONDOWN, 0, point);
+                if case == 2 {
+                    let m = &mut a.slots[0].monitor;
+                    m.ingest(
+                        status::Reading {
+                            error: 17,
+                            state: "RUNNING".into(),
+                            ..Default::default()
+                        },
+                        2,
+                    );
+                    a.card = drill::Card::from_monitor(m, Some((0, 1)), "新告警".into(), true);
+                    a.hits = render_with_hits(&a, "alarm-replaced");
+                }
+                a.message(WM_LBUTTONUP, 0, point);
+            }
+            assert_eq!(
+                a.page,
+                match case {
+                    0 | 1 => Home,
+                    2 => Mini,
+                    _ => Detail(0),
+                }
+            );
+            assert_eq!(a.slots[0].monitor.acknowledged(), case == 3);
+            assert!(!a.visible());
+            DeleteObject(a.edit_brush);
+        }
         DestroyWindow(h);
     }
 }

@@ -160,7 +160,14 @@ pub(crate) fn render_with_hits(a: &App, stem: &str) -> Vec<(RECT, Action)> {
                             .map(|(_, a)| *a)
                     };
                     assert_eq!(hit(316), Some(Go(Camera(index))));
-                    assert_eq!(hit(100), Some(Go(Detail(index))));
+                    assert_eq!(
+                        hit(100),
+                        Some(
+                            a.current_alarm(index)
+                                .map(OpenAlarm)
+                                .unwrap_or(Go(Detail(index)))
+                        )
+                    );
                 }
             }
             std::mem::take(&mut c.hits)
@@ -198,5 +205,213 @@ pub(crate) fn render_with_hits(a: &App, stem: &str) -> Vec<(RECT, Action)> {
         DeleteObject(bitmap);
         DeleteDC(dc);
         hits
+    }
+}
+
+pub(crate) fn alarm_app() -> App {
+    let mut a = App::new(null_mut(), Config::default());
+    for i in 0..2 {
+        a.cfg.devices.push(Device {
+            name: format!("样机 {i}"),
+            sn: format!("23900000000000{i}"),
+            ip: "192.0.2.1".parse().unwrap(),
+            model: "H2D Pro".into(),
+            protected: vec![],
+        });
+        a.slots.push(Slot {
+            id: i as u64 + 1,
+            monitor: Monitor::default(),
+            stop: Default::default(),
+        });
+    }
+    a.slots[0].monitor.ingest(
+        status::Reading {
+            state: "RUNNING".into(),
+            error: 0x07008011,
+            ..Default::default()
+        },
+        1,
+    );
+    a.slots[0].monitor.last = Some(now());
+    a.page = Mini;
+    a.card = drill::Card::from_monitor(
+        &a.slots[0].monitor,
+        Some((0, 1)),
+        "样机 0 · 设备告警".into(),
+        true,
+    );
+    a
+}
+fn action_at(a: &App, x: i32, y: i32, stem: &str) -> Action {
+    render_with_hits(a, stem)
+        .into_iter()
+        .rev()
+        .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+        .unwrap()
+        .1
+}
+#[test]
+fn f001_open_alarm_card_reads_only_this_occurrence() {
+    let mut a = alarm_app();
+    let open = action_at(&a, 140, 48, "alarm-popup");
+    a.act(open);
+    assert_eq!(a.page, Detail(0));
+    assert_eq!(a.slots[0].monitor.rank(), 4);
+    assert_eq!(a.slots[0].monitor.tick(301, true), None);
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+
+#[test]
+fn f001_stale_card_and_new_fault_in_an_open_detail_stay_unread() {
+    for case in 0..3 {
+        let mut a = alarm_app();
+        let open = a.card.open_action();
+        let m = &mut a.slots[0].monitor;
+        let trouble = m.value.clone();
+        match case {
+            0 => {
+                m.ingest(status::Reading::default(), 2);
+                m.ingest(trouble, 3);
+            }
+            1 => {
+                a.slots[0].id += 1;
+            }
+            _ => {
+                m.ingest(
+                    status::Reading {
+                        error: 19,
+                        ..trouble
+                    },
+                    2,
+                );
+            }
+        }
+        a.act(open);
+        assert_eq!(a.page, Home);
+        assert!(!a.slots[0].monitor.acknowledged());
+        unsafe {
+            DeleteObject(a.edit_brush);
+        }
+    }
+    let mut a = alarm_app();
+    a.act(a.card.open_action());
+    let handle = action_at(&a, 55, 370, "alarm-read");
+    assert!(matches!(handle, Handle(_)));
+    let m = &mut a.slots[0].monitor;
+    let mut r = m.value.clone();
+    r.update(br#"{"print":{"print_error":18}}"#);
+    m.ingest(r, 4);
+    a.act(handle);
+    assert!(!a.slots[0].monitor.acknowledged());
+    assert!(matches!(action_at(&a, 55, 370, "alarm-new"), ReadAlarm(_)));
+    assert_eq!(a.slots[0].monitor.tick(304, true), Some(Notice::Problem));
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+#[test]
+fn f001_aggregate_opens_home_then_only_selected_device_is_read() {
+    let mut a = alarm_app();
+    let r = a.slots[0].monitor.value.clone();
+    a.slots[1].monitor.ingest(r, 1);
+    a.card.aggregate(2);
+    let open = action_at(&a, 140, 48, "alarm-many");
+    assert_eq!(open, Go(Home));
+    a.act(open);
+    assert!(a.slots.iter().all(|s| !s.monitor.acknowledged()));
+    let action = action_at(&a, 60, 130, "alarm-home");
+    let OpenAlarm(r) = action else {
+        panic!("expected one printer")
+    };
+    a.act(action);
+    assert_eq!(a.page, Detail(r.index));
+    assert!(a.slots[r.index].monitor.acknowledged());
+    let handle = action_at(&a, 55, 370, "alarm-selected");
+    a.act(handle);
+    assert!(a.slots[r.index].monitor.quiet());
+    assert_eq!(
+        a.slots[1 - r.index].monitor.tick(301, true),
+        Some(Notice::Problem)
+    );
+    assert_eq!(a.slots[1 - r.index].monitor.rank(), 4);
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+#[test]
+fn f001_single_handled_keeps_raw_record_and_snooze_rearms() {
+    let mut a = alarm_app();
+    a.act(a.card.open_action());
+    let snooze = action_at(&a, 165, 370, "alarm-snooze");
+    assert!(matches!(snooze, Snooze(_)));
+    a.act(snooze);
+    assert_eq!(a.page, Home);
+    assert_eq!(
+        a.slots[0].monitor.tick(now() + 300, true),
+        Some(Notice::Problem)
+    );
+    a.act(OpenAlarm(a.current_alarm(0).unwrap()));
+    let handle = action_at(&a, 55, 370, "alarm-ready");
+    a.act(handle);
+    assert!(a.slots[0].monitor.quiet());
+    assert_eq!(a.slots[0].monitor.value.error, 0x07008011);
+    assert!(a.health_pages(0)[0].1.contains("待设备确认"));
+    assert!(a.health_pages(0)[0].2.is_none());
+    render(&a, "alarm-handled");
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+#[test]
+fn f001_multi_fault_pages_are_independent_and_service_is_read_only() {
+    let mut a = alarm_app();
+    let mut r = a.slots[0].monitor.value.clone();
+    r.update(br#"{"print":{"hms":[{"attr":1,"code":131073},{"attr":"0x05010400","code":"0x00030002"}]}}"#);
+    a.slots[0].monitor.ingest(r, 2);
+    a.slots[0].monitor.last = Some(now());
+    a.go(Home);
+    a.act(OpenAlarm(a.current_alarm(0).unwrap()));
+    assert!(!a.slots[0].monitor.alarms[0].read());
+    let inspect = action_at(&a, 55, 370, "alarm-more");
+    assert!(matches!(inspect, Inspect(_)));
+    a.act(inspect);
+    assert_eq!((a.page, a.offset), (Health(0), 1));
+    let handle = action_at(&a, 55, 400, "alarm-fault-2");
+    a.act(handle);
+    assert!(a.slots[0].monitor.alarms[1].handled);
+    assert_eq!(a.slots[0].monitor.rank(), 4);
+    a.act(Move(1));
+    assert_eq!(a.offset, 2);
+    assert_eq!(action_at(&a, 55, 400, "alarm-service"), Back);
+    assert!(!a.slots[0].monitor.alarms[0].read());
+    a.act(Move(-1));
+    a.act(Move(-1));
+    assert!(a.slots[0].monitor.alarms[0].read());
+    let first = action_at(&a, 55, 400, "alarm-fault-1");
+    a.act(handle);
+    assert_eq!(a.slots[0].monitor.rank(), 4);
+    a.act(first);
+    assert!(a.slots[0].monitor.quiet());
+    assert_eq!(a.health_pages(0).len(), 3);
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+#[test]
+fn f001_test_and_ordinary_cards_never_confirm_a_fault() {
+    let mut a = alarm_app();
+    let test = drill::Card::from_monitor(&a.slots[0].monitor, None, "测试".into(), true);
+    assert_eq!(test.open_action(), Go(History));
+    let info =
+        drill::Card::from_monitor(&a.slots[0].monitor, Some((0, 1)), "普通消息".into(), false);
+    a.card = info;
+    a.act(a.card.open_action());
+    assert_eq!(a.page, Detail(0));
+    assert!(!a.slots[0].monitor.acknowledged());
+    assert_eq!(a.slots[0].monitor.tick(301, true), Some(Notice::Problem));
+    unsafe {
+        DeleteObject(a.edit_brush);
     }
 }

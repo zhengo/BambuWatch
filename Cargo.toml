@@ -1,6 +1,6 @@
 [package]
 name = "bambuwatch"
-version = "1.6.7"
+version = "1.6.8"
 license = "MIT"
 description = "Windows tray monitor for multiple Bambu Lab printers on a LAN"
 edition = "2024"
