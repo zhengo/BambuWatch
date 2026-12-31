@@ -4,13 +4,13 @@
 
 **目前仅拓竹 H2D Pro 经过实机验证。** 其他拓竹机型尚未验证，暂不支持其他品牌。竹哨是独立开源项目，与拓竹官方无隶属关系。
 
-**[下载 Windows 11 x64 免安装版 · 1.6.7](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip)**　[校验文件](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-win-x64.zip.sha256)　[下载离线图文指南](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.7/BambuWatch-v1.6.7-guide.html)　[本版说明](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7)　[版本记录](CHANGELOG.md)
+**[下载 Windows 11 x64 免安装版 · 1.6.8](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.8/BambuWatch-v1.6.8-win-x64.zip)**　[发行说明与 SHA-256](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.8)　[图文指南](docs/guide.md)　[版本记录](CHANGELOG.md)
 
 免费开源 · [MIT 许可](LICENSE) · [所有正式版本](https://github.com/zhengo/BambuWatch/releases) · [机型兼容性](#机型兼容性) · [其他平台进展](#其他平台进展)
 
 [![概览示意图，顶部切换按状态和按名称，点摄像头查看单台，点全部监控看所有设备](https://cdn.jsdelivr.net/gh/zhengo/BambuWatch@248b16c19caf96689131bd239ef65a3c8d76f0da/docs/overview-166.png)](https://github.com/zhengo/BambuWatch/blob/main/docs/overview-166.png)
 
-图片打不开时，可查看[概览](docs/overview-166.png)、[全部监控](docs/wall-166.png)、[扫码配对](docs/pair-166.png)的仓库文件页，或下载上方内嵌全部插图的离线指南。所有插图均为操作示意，未使用真实相机画面。
+图片打不开时，可查看[概览](docs/overview-166.png)、[全部监控](docs/wall-166.png)、[扫码配对](docs/pair-166.png)的仓库文件页。所有插图均为操作示意，未使用真实相机画面。
 
 ## 机型兼容性
 
@@ -22,11 +22,14 @@
 
 自动发现、状态订阅和视频是三项独立能力。**发现了打印机，不代表能读取状态。能看进度，也不保证能看视频。** 实际表现还取决于固件、网络模式和访问权限。[查看连接原理、适配范围和反馈方式](docs/compatibility.md)
 
-## Windows 1.6.7 更新
+## Windows 1.6.8 更新
 
-- 鼠标停在托盘图标上 150 毫秒后，竹哨会弹出多机面板，显示在线数、设备状态、打印进度和预计完成时间。移开即收起，快速划过不会弹出。
-- 修复部分故障解除后托盘仍显示红色的问题。若打印已恢复但告警仍在，可从设备详情重连核对。
-- 对符合条件的单条 AMS 进料阻力告警，检查并排除问题后可在本机标记已处理。竹哨会保留记录，打印机再次上报时仍会提醒。
+- **查看异常**　点击单台设备的异常小窗进入详情，停止这条提醒每 5 分钟重复弹出。直接关闭小窗或等待它消失，提醒仍然有效。
+- **处理完再消除**　确认问题已解决后，点「已处理」消除对应的本机提醒。仍有其他异常时，托盘会继续提示。实际设备状态和事件记录仍可查看。
+- **同一台有多条异常**　点「逐条处理」查看。翻页只浏览，未读的条目可点「确认已读」。同一台有多条同时到期时，每 5 分钟轮显一条。处理标记在当前监控会话生效，重连、重启或切换任务后可能再次提醒。
+- **多台设备分别确认**　汇总提醒先打开概览。选择需要查看的设备，其他设备的提醒保持原样。设备明确解除故障后，同一故障再次出现仍会提醒。
+
+以上操作只影响本机的提醒，不会向打印机发送指令。请先确认现场故障已经排除。
 
 ## 第一次使用
 
@@ -87,7 +90,7 @@ macOS（Mac 版）、Android（安卓）、HarmonyOS（鸿蒙）均在开发中�
 .\build.ps1 package
 ```
 
-输出位于 `releases`，包含通用 Windows ZIP 和校验文件。单独构建 EXE 可运行 `.\build.ps1 release`，图标资源已随源码提供。
+输出位于 `releases`，本地构建会生成通用 Windows ZIP 和校验文件。发行页在正文中列出每个包的 SHA-256。单独构建 EXE 可运行 `.\build.ps1 release`，图标资源已随源码提供。
 
 [详细使用说明](packaging/使用说明.txt) · [第三方声明](packaging/第三方声明.txt) · [反馈问题](https://github.com/zhengo/BambuWatch/issues)
 

@@ -1,5 +1,23 @@
 # 版本记录
 
+## 1.6.8
+
+正式发布 · 2026-12-31 · Windows · [查看异常自动已读，按条处理本机提醒](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.8 "GitHub Release 505222689")
+
+[Windows 11 x64 免安装版](https://github.com/zhengo/BambuWatch/releases/download/windows/v1.6.8/BambuWatch-v1.6.8-win-x64.zip) · [发行说明与 SHA-256](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.8) · [对应版本的 MIT 许可](https://github.com/zhengo/BambuWatch/blob/44bf79c2a1213061c51458f2917bbf8bcf346a89/LICENSE)
+
+| 交付编号 | 平台与实际版本 | 源码提交 | 验收结论 |
+| --- | --- | --- | --- |
+| [F-001](docs/FEATURES.md#f-001) | Windows 11 x64 1.6.8 | [44bf79c](https://github.com/zhengo/BambuWatch/commit/44bf79c2a1213061c51458f2917bbf8bcf346a89) | 合成异常回归、原位升级、重启自检及软件包回读通过。现场自然复发仍按 BW-WIN-001 跟踪 |
+| [B-001](docs/BUGS.md#b-001) | Windows 11 x64 1.6.8 | [44bf79c](https://github.com/zhengo/BambuWatch/commit/44bf79c2a1213061c51458f2917bbf8bcf346a89) | 已通过开发期间的复现与回归测试 |
+| [B-002](docs/BUGS.md#b-002) | Windows 11 x64 1.6.8 | [44bf79c](https://github.com/zhengo/BambuWatch/commit/44bf79c2a1213061c51458f2917bbf8bcf346a89) | 已通过开发期间的复现与回归测试 |
+| [B-003](docs/BUGS.md#b-003) | Windows 11 x64 1.6.8 | [44bf79c](https://github.com/zhengo/BambuWatch/commit/44bf79c2a1213061c51458f2917bbf8bcf346a89) | 已通过开发期间的复现与回归测试 |
+
+- **查看异常**　点击单台设备的异常小窗进入详情，停止这条提醒每 5 分钟重复弹出。直接关闭小窗或等待它消失，提醒仍然有效。
+- **处理完再消除**　确认问题已解决后，点「已处理」消除对应的本机提醒。仍有其他异常时，托盘会继续提示。实际设备状态和事件记录仍可查看。
+- **同一台有多条异常**　点「逐条处理」查看。翻页只浏览，未读的条目可点「确认已读」。同一台有多条同时到期时，每 5 分钟轮显一条。处理标记在当前监控会话生效，重连、重启或切换任务后可能再次提醒。
+- **多台设备分别确认**　汇总提醒先打开概览。选择需要查看的设备，其他设备的提醒保持原样。设备明确解除故障后，同一故障再次出现仍会提醒。
+
 ## 1.6.7
 
 正式发布 · 2026-12-29 · Windows · [托盘悬浮面板与告警修复](https://github.com/zhengo/BambuWatch/releases/tag/windows/v1.6.7 "GitHub Release 502275400")

@@ -101,6 +101,13 @@ def generate():
             require(re.fullmatch(r"[一-鿿A-Za-z0-9 ，、]{1,60}", row["title"]), "请核实公开短标题")
         sources[kind] = {"path": path, "rows": rows}
     log = (ROOT / SOURCES["releases"]).read_text(encoding="utf-8")
+    for item in sources["bugs"]["rows"]:
+        if item["status"] == "已验收":
+            require("actual" in item, "已验收的问题缺少修复版本")
+            section = log.partition(f"\n## {item['actual']}\n")[2].split("\n## ", 1)[0]
+            link = f"| [{item['id']}](docs/BUGS.md#{item['id'].lower()}) |"
+            require(link in section, "版本记录中缺少已验收问题的交付记录")
+            item["proof"] = "CHANGELOG.md#" + item["actual"].replace(".", "")
     for item in sources["features"]["rows"]:
         if "proof" in item:
             section = log.partition(f"\n## {item['actual']}\n")[2].split("\n## ", 1)[0]
