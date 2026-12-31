@@ -412,10 +412,10 @@ impl App {
                 .map(|a| status::explain(&a.code))
                 .collect::<Vec<_>>();
             format!("{}\n{}", codes.join(" / "), m.value.context())
-        } else if m.value.file.is_empty() {
+        } else if m.value.file().is_empty() {
             String::from("点击查看设备状态")
         } else {
-            m.value.file.clone()
+            m.value.file().to_owned()
         };
         let title = format!("{} · {}", d.name, name);
         let _ = store::log(&if warning {
@@ -871,15 +871,10 @@ impl App {
                     Record(i) => (self.record_pages(i).len(), 1),
                     _ => (self.ids().len(), STEP),
                 };
-                let old = self.offset;
                 self.offset = (self.offset as i32 + n * step as i32).max(0) as usize;
                 self.offset = self.offset.min(len.saturating_sub(1) / step * step);
-                if let Health(i) = self.page
-                    && old != self.offset
-                    && let Some(r) = self.shown_alarm(i)
-                {
-                    self.read_shown(r);
-                }
+                // Scrolling can skip unpainted rows. Only an explicit button
+                // on this page may acknowledge an occurrence.
                 self.refresh()
             }
             Mute => {
@@ -910,7 +905,6 @@ impl App {
                 {
                     self.go(Health(r.index));
                     self.offset = page;
-                    self.read_shown(r);
                 }
             }
             ReadAlarm(r) => self.read_shown(r),

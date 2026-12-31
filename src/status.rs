@@ -4,7 +4,8 @@ use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub state: String,
-    pub file: String,
+    pub subtask_name: String,
+    pub gcode_file: String,
     pub percent: Option<u8>,
     pub minutes: Option<u32>,
     pub nozzle: Option<i32>,
@@ -37,6 +38,49 @@ impl Reading {
         next
     }
 
+    // Human-readable titles and G-code filenames are independent aliases.
+    // Compare only like fields; a missing alias cannot signal a new job.
+    pub fn file(&self) -> &str {
+        if self.subtask_name.is_empty() {
+            &self.gcode_file
+        } else {
+            &self.subtask_name
+        }
+    }
+    fn changed_job_name(&self, title: &str, file: &str) -> bool {
+        if !self.subtask_name.is_empty() && !title.is_empty() {
+            self.subtask_name != title
+        } else {
+            !self.gcode_file.is_empty() && !file.is_empty() && self.gcode_file != file
+        }
+    }
+    fn update_job_names(&mut self, p: &Value) {
+        let name = |key: &str| -> String {
+            p[key]
+                .as_str()
+                .unwrap_or_default()
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(100)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        };
+        let title = name("subtask_name");
+        let file = name("gcode_file");
+        // When aliases arrive in separate packets for a real new task, do
+        // not compare the second alias with a stale value from the old one.
+        let changed = self.changed_job_name(&title, &file);
+        if changed || !title.is_empty() {
+            self.subtask_name = title;
+        }
+        if changed || !file.is_empty() {
+            self.gcode_file = file;
+        }
+    }
     pub fn update(&mut self, data: &[u8]) -> bool {
         let Ok(root) = serde_json::from_slice::<Value>(data) else {
             return false;
@@ -49,7 +93,8 @@ impl Reading {
         if let Some(v) = p["gcode_state"].as_str().filter(|s| !s.is_empty()) {
             if !self.active() && matches!(v, "RUNNING" | "PREPARE") {
                 // A new task must not erase device health and sensor deltas.
-                self.file.clear();
+                self.subtask_name.clear();
+                self.gcode_file.clear();
                 self.percent = None;
                 self.minutes = None;
                 if matches!(
@@ -68,20 +113,7 @@ impl Reading {
             self.state = v.to_ascii_uppercase();
         }
         self.update_telemetry(p);
-        if let Some(v) = p["subtask_name"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .or_else(|| p["gcode_file"].as_str())
-        {
-            self.file = v
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(100)
-                .collect();
-        }
+        self.update_job_names(p);
         if let Some(v) = number(&p["mc_percent"]) {
             self.percent = (v <= 100).then_some(v as u8)
         }
@@ -486,6 +518,7 @@ pub struct Monitor {
     pub alarms: Vec<Alarm>,
     serial: u64,
     focus: Option<u64>,
+    repeat_after: u64,
     recheck: bool,
 }
 #[derive(Debug, PartialEq)]
@@ -590,12 +623,11 @@ impl Monitor {
         let old_active = self.value.active();
         let old_label = self.value.label();
         let was = self.online();
-        let job_changed =
-            (!self.value.file.is_empty() && !r.file.is_empty() && self.value.file != r.file)
-                || (matches!(
-                    self.value.state.as_str(),
-                    "FINISH" | "IDLE" | "FAILED" | "CANCELLED" | "CANCELED"
-                ) && matches!(r.state.as_str(), "PREPARE" | "RUNNING"));
+        let job_changed = self.value.changed_job_name(&r.subtask_name, &r.gcode_file)
+            || (matches!(
+                self.value.state.as_str(),
+                "FINISH" | "IDLE" | "FAILED" | "CANCELLED" | "CANCELED"
+            ) && matches!(r.state.as_str(), "PREPARE" | "RUNNING"));
         let maintenance_changed = r.maintenance() != self.value.maintenance();
         self.reports += 1;
         self.value = r;
@@ -673,16 +705,22 @@ impl Monitor {
                 return Some(Notice::Problem);
             }
         }
-        if repeat {
-            let mut due = None;
-            for a in &mut self.alarms {
-                if a.next.is_some_and(|at| at <= t) && (self.down.is_none() || a.code == LINK) {
-                    a.next = Some(t + 300);
-                    due.get_or_insert(a.id);
-                }
-            }
-            if due.is_some() {
-                self.select(due);
+        // One repeat per printer per interval. Keep unseen siblings due.
+        // Oldest deadline wins. Break ties after the current occurrence.
+        if repeat && t >= self.repeat_after {
+            let cursor = self.focus.unwrap_or_default();
+            let due = self
+                .alarms
+                .iter_mut()
+                .filter(|a| {
+                    a.next.is_some_and(|at| at <= t) && (self.down.is_none() || a.connection())
+                })
+                .min_by_key(|a| (a.next, a.id <= cursor, a.id));
+            if let Some(a) = due {
+                let id = a.id;
+                a.next = Some(t + 300);
+                self.repeat_after = t + 300;
+                self.select(Some(id));
                 return Some(Notice::Problem);
             }
         }
@@ -805,6 +843,129 @@ mod tests {
         r.update(AMS);
         assert_eq!(m.ingest(r, 3603), [Notice::Problem]);
         assert_eq!(m.rank(), 4);
+    }
+
+    #[test]
+    fn f001_review_alias_delta_keeps_read_and_handled_state() {
+        for handled in [true, false] {
+            let mut r = Reading::default();
+            let mut m = Monitor::default();
+            r.update(br#"{"print":{"gcode_state":"RUNNING","subtask_name":"A","gcode_file":"A.gcode","print_error":17}}"#);
+            m.ingest(r.clone(), 1);
+            m.ack();
+            if handled {
+                assert!(m.handle_current());
+            }
+            let id = m.current().unwrap().id;
+            for delta in [
+                r#"{"print":{"gcode_file":"A.gcode"}}"#,
+                r#"{"print":{"mc_percent":30}}"#,
+                r#"{"print":{"subtask_name":"A"}}"#,
+                r#"{"print":{"gcode_file":null,"subtask_name":""}}"#,
+                r#"{"print":{"gcode_file":"dir/A.gcode","print_error":17}}"#,
+            ] {
+                r.update(delta.as_bytes());
+                let events = m.ingest(r.clone(), 2);
+                assert!(
+                    !events.contains(&Notice::Problem),
+                    "unexpected rearm on {delta}"
+                );
+                assert_eq!(m.current().unwrap().id, id);
+                assert!(m.acknowledged());
+                assert_eq!(m.quiet(), handled);
+                assert_eq!(m.tick(301, true), None);
+            }
+            r.update(br#"{"print":{"subtask_name":"B"}}"#);
+            assert!(m.ingest(r.clone(), 302).contains(&Notice::Problem));
+            assert!(!m.acknowledged() && !m.quiet());
+            assert_ne!(m.current().unwrap().id, id);
+            r.update(br#"{"print":{"gcode_file":"B.gcode"}}"#);
+            assert!(m.ingest(r, 303).is_empty());
+        }
+    }
+
+    #[test]
+    fn f001_review_partial_names_and_real_job_boundaries() {
+        let mut m = Monitor::default();
+        let mut r = Reading::default();
+        r.update(
+            br#"{"print":{"gcode_state":"RUNNING","gcode_file":"/a/A.gcode","print_error":17}}"#,
+        );
+        m.ingest(r.clone(), 1);
+        m.ack();
+        assert!(m.handle_current());
+        for delta in [
+            r#"{"print":{"subtask_name":"A"}}"#,
+            r#"{"print":{"gcode_file":"A.gcode"}}"#,
+            r#"{"print":{"subtask_name":"A","gcode_file":"other/path/A.gcode"}}"#,
+        ] {
+            r.update(delta.as_bytes());
+            assert!(m.ingest(r.clone(), 2).is_empty());
+            assert_eq!(m.value.file(), "A");
+            assert!(m.quiet());
+        }
+        r.update(br#"{"print":{"gcode_file":"B.gcode"}}"#);
+        assert!(m.ingest(r.clone(), 3).contains(&Notice::Problem));
+        assert_eq!(m.value.file(), "B.gcode");
+        m.ack();
+        r.update(br#"{"print":{"subtask_name":"B"}}"#);
+        assert!(m.ingest(r.clone(), 4).is_empty() && m.acknowledged());
+        r.update(br#"{"print":{"gcode_state":"FINISH"}}"#);
+        m.ingest(r.clone(), 5);
+        r.update(br#"{"print":{"gcode_state":"RUNNING","subtask_name":"B","print_error":17}}"#);
+        assert!(m.ingest(r, 6).contains(&Notice::Problem));
+        assert!(!m.acknowledged());
+    }
+
+    #[test]
+    fn f001_review_three_overdue_rotate_and_keep_unseen_deadlines() {
+        let mut m = Monitor::default();
+        let mut r = running();
+        r.update(br#"{"print":{"print_error":17,"err2":{"err_code":18},"hms":[{"attr":1,"code":196613}]}}"#);
+        m.ingest(r, 1);
+        assert_eq!(m.alarms.len(), 3);
+        let ids: Vec<_> = m.alarms.iter().map(|a| a.id).collect();
+        for n in 1..=6 {
+            let at = 1 + 300 * n;
+            assert_eq!(m.tick(at, true), Some(Notice::Problem));
+            assert_eq!(m.current().unwrap().id, ids[n as usize % 3]);
+            if n == 1 {
+                assert_eq!(m.alarms[0].next, Some(301));
+                assert_eq!(m.alarms[2].next, Some(301));
+            }
+            assert_eq!(m.tick(at + 3, true), None);
+        }
+    }
+
+    #[test]
+    fn f001_review_simultaneous_alarms_rotate_once_per_interval() {
+        let mut r = Reading::default();
+        let mut m = Monitor::default();
+        r.update(br#"{"print":{"print_error":17,"hms":[{"attr":1,"code":196613}]}}"#);
+        m.ingest(r.clone(), 1);
+        let mut seen = vec![m.current().unwrap().code.clone()];
+        for t in [301, 601, 901] {
+            assert_eq!(m.tick(t, true), Some(Notice::Problem));
+            seen.push(m.current().unwrap().code.clone());
+            assert_eq!(m.tick(t + 3, true), None);
+            assert_eq!(m.tick(t + 299, true), None);
+            assert!(m.ingest(r.clone(), t + 299).is_empty());
+        }
+        assert_eq!(
+            seen,
+            [
+                "00000011",
+                "0000000100030005",
+                "00000011",
+                "0000000100030005"
+            ]
+        );
+        m.ack();
+        assert!(m.handle_current());
+        assert_eq!(m.tick(1201, true), Some(Notice::Problem));
+        assert_eq!(m.current().unwrap().code, "00000011");
+        m.ack();
+        assert_eq!(m.tick(1501, true), None);
     }
 
     #[test]

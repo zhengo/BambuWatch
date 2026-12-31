@@ -623,8 +623,8 @@ impl App {
         } else if active {
             let end = eta(m);
             ('\u{e823}', if end.is_empty() { r.phase() } else { end })
-        } else if !r.file.is_empty() && r.state != "IDLE" {
-            ('\u{e8a5}', r.file.clone())
+        } else if !r.file().is_empty() && r.state != "IDLE" {
+            ('\u{e8a5}', r.file().to_owned())
         } else {
             ('\u{e749}', self.cfg.devices[i].model.clone())
         };
@@ -687,10 +687,10 @@ impl App {
             23,
             if m.severity > 0 {
                 &m.detail
-            } else if r.file.is_empty() || !m.online() {
+            } else if r.file().is_empty() || !m.online() {
                 &d.model
             } else {
-                &r.file
+                r.file()
             },
             12,
             false,
@@ -771,10 +771,10 @@ impl App {
         let mut vals = vec![
             (
                 "任务",
-                if r.file.is_empty() || r.state == "IDLE" {
+                if r.file().is_empty() || r.state == "IDLE" {
                     "—".into()
                 } else {
-                    r.file.clone()
+                    r.file().to_owned()
                 },
             ),
             ("阶段", phase),
@@ -1029,7 +1029,7 @@ impl App {
                     if a.read() {
                         "已读 · 确认排除故障后再点「已处理」。"
                     } else {
-                        "未读 · 确认排除故障后再点「已处理」。"
+                        "未读 · 翻页不会确认，查看后点「确认已读」。"
                     }
                 };
                 text.insert_str(0, prefix);
@@ -1202,7 +1202,7 @@ impl App {
             ("开机自动启动", "登录 Windows 后静默驻留托盘"),
             ("通知提示音", "使用 Windows 系统通知声音"),
             ("打印完成提醒", "仅在监控到任务正常结束时通知"),
-            ("重复提醒", "每 5 分钟提醒一次，查看该条告警后停止"),
+            ("重复提醒", "每 5 分钟轮流提醒未读告警"),
             ("轻量提醒", "显示 8 秒小窗，关闭此项后改用系统通知"),
         ]
         .into_iter()

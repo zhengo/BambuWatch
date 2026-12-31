@@ -93,7 +93,16 @@ impl Card {
             }),
             title,
             message,
-            line: progress(m),
+            line: if warning
+                && m.online()
+                && target.is_some()
+                && let count = m.alarms.iter().filter(|a| !a.handled).count()
+                && count > 1
+            {
+                format!("该设备还有 {} 条异常  ·  点击查看详情", count - 1)
+            } else {
+                progress(m)
+            },
             tone: if warning { m.severity } else { 2 },
             test: target.is_none(),
             ..Self::default()

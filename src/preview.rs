@@ -62,7 +62,7 @@ fn native_panel() {
                 state: if i == 1 { "PAUSE" } else { "RUNNING" }.into(),
                 minutes: Some(32 + i as u32 * 65),
                 percent: Some([76, 53, 35][i]),
-                file: ["外壳_上盖.3mf", "齿轮组件.3mf", "安装支架 V3.3mf"][i].into(),
+                subtask_name: ["外壳_上盖.3mf", "齿轮组件.3mf", "安装支架 V3.3mf"][i].into(),
                 error: if i == 1 { 0x07008011 } else { 0 },
                 nozzle: Some(220),
                 bed: Some(55),
@@ -388,6 +388,10 @@ fn f001_multi_fault_pages_are_independent_and_service_is_read_only() {
     assert!(!a.slots[0].monitor.alarms[0].read());
     a.act(Move(-1));
     a.act(Move(-1));
+    assert!(!a.slots[0].monitor.alarms[0].read());
+    let confirm = action_at(&a, 55, 400, "alarm-confirm-1");
+    assert!(matches!(confirm, ReadAlarm(_)));
+    a.act(confirm);
     assert!(a.slots[0].monitor.alarms[0].read());
     let first = action_at(&a, 55, 400, "alarm-fault-1");
     a.act(handle);
@@ -411,6 +415,73 @@ fn f001_test_and_ordinary_cards_never_confirm_a_fault() {
     assert_eq!(a.page, Detail(0));
     assert!(!a.slots[0].monitor.acknowledged());
     assert_eq!(a.slots[0].monitor.tick(301, true), Some(Notice::Problem));
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+
+#[test]
+fn b003_fast_scroll_cannot_read_an_unpainted_alarm() {
+    let mut a = alarm_app();
+    let m = &mut a.slots[0].monitor;
+    let mut r = m.value.clone();
+    r.update(br#"{"print":{"hms":[{"attr":1,"code":196613},{"attr":2,"code":196613}]}}"#);
+    m.ingest(r, 2);
+    let first = m.alarms[0].id;
+    m.read(first);
+    a.go(Health(0));
+    render(&a, "b003-first");
+    a.act(Move(1));
+    a.act(Move(1));
+    assert_eq!(a.offset, 2);
+    assert!(
+        !a.slots[0].monitor.alarms[1].read(),
+        "the unpainted row was acknowledged"
+    );
+    let confirm = action_at(&a, 55, 402, "b003-third");
+    assert!(matches!(confirm, ReadAlarm(_)));
+    assert!(!a.slots[0].monitor.alarms[2].read());
+    a.act(confirm);
+    let m = &mut a.slots[0].monitor;
+    assert!(m.alarms[2].read());
+    assert_eq!(m.tick(302, true), Some(Notice::Problem));
+    assert_eq!(m.current().unwrap().id, m.alarms[1].id);
+    unsafe {
+        DeleteObject(a.edit_brush);
+    }
+}
+
+#[test]
+fn f001_review_stale_click_during_rotation_never_reads_the_next_alarm() {
+    let mut a = alarm_app();
+    let m = &mut a.slots[0].monitor;
+    let mut r = m.value.clone();
+    r.update(br#"{"print":{"hms":[{"attr":1,"code":196613},{"attr":"0x05010400","code":"0x00030002"}]}}"#);
+    m.ingest(r, 1);
+    a.card = drill::Card::from_monitor(m, Some((0, 1)), "样机 0 · 设备告警".into(), true);
+    assert!(a.card.line.contains("还有 1 条异常"));
+    let old = action_at(&a, 140, 48, "alarm-rotation");
+    let m = &mut a.slots[0].monitor;
+    assert_eq!(m.tick(301, true), Some(Notice::Problem));
+    a.card = drill::Card::from_monitor(m, Some((0, 1)), "样机 0 · 设备告警".into(), true);
+    let new = a.card.open_action();
+    assert_ne!(new, old);
+    a.act(old);
+    assert_eq!(a.page, Home);
+    assert!(a.slots[0].monitor.alarms.iter().all(|alarm| !alarm.read()));
+    a.page = Mini;
+    a.act(new);
+    assert_eq!(a.page, Detail(0));
+    assert!(a.slots[0].monitor.current().unwrap().read());
+    assert_eq!(
+        a.slots[0]
+            .monitor
+            .alarms
+            .iter()
+            .filter(|a| a.read())
+            .count(),
+        1
+    );
     unsafe {
         DeleteObject(a.edit_brush);
     }
