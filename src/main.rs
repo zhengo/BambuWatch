@@ -66,6 +66,12 @@ enum Page {
     Mini,
 }
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
+struct AlarmRef {
+    index: usize,
+    slot: u64,
+    occurrence: u64,
+}
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Action {
     #[cfg(feature = "pairing")]
     Pair(transfer::PairAction),
@@ -90,9 +96,11 @@ enum Action {
     Switch(usize),
     Move(i32),
     Mute,
-    Ack(usize),
-    HandleAms(usize, u64),
-    Snooze(usize),
+    OpenAlarm(AlarmRef),
+    Inspect(AlarmRef),
+    ReadAlarm(AlarmRef),
+    Handle(AlarmRef),
+    Snooze(AlarmRef),
     Retry(usize),
     Exit,
 }
@@ -157,6 +165,7 @@ struct App {
     memory_only: bool,
     sort_open: bool,
     hover: Option<Action>,
+    alarm_press: Option<Action>,
     hits: Vec<(RECT, Action)>,
     edits: Vec<HWND>,
     input_font: HFONT,
@@ -208,6 +217,7 @@ impl App {
             memory_only: false,
             sort_open: false,
             hover: None,
+            alarm_press: None,
             hits: vec![],
             edits: vec![],
             input_font: null_mut(),
@@ -339,7 +349,7 @@ impl App {
                             }
                             changed |= !m.online() || m.value != r;
                             let events = m.ingest(r, now());
-                            // An identical HMS can re-arm a locally handled alert.
+                            // A timed or newly identified occurrence may reuse the same readings.
                             changed |= !events.is_empty();
                             for n in events {
                                 self.notify(i, n)
@@ -395,11 +405,17 @@ impl App {
             Notice::Log(s) => s,
         };
         let msg = if warning {
-            format!("{}\n{}", m.detail, m.value.context())
-        } else if m.value.file.is_empty() {
+            let codes = m
+                .alarms
+                .iter()
+                .filter(|a| !a.handled)
+                .map(|a| status::explain(&a.code))
+                .collect::<Vec<_>>();
+            format!("{}\n{}", codes.join(" / "), m.value.context())
+        } else if m.value.file().is_empty() {
             String::from("点击查看设备状态")
         } else {
-            m.value.file.clone()
+            m.value.file().to_owned()
         };
         let title = format!("{} · {}", d.name, name);
         let _ = store::log(&if warning {
@@ -413,7 +429,7 @@ impl App {
         if matches!(event, Notice::Log(_)) || event == Notice::Complete && !self.cfg.completion {
             return;
         }
-        let card = drill::Card::from_monitor(&self.slots[i].monitor, Some(i), title, warning);
+        let card = drill::Card::from_monitor(m, Some((i, self.slots[i].id)), title, warning);
         self.present(card);
     }
     fn tick(&mut self) {
@@ -538,6 +554,7 @@ impl App {
             }
         }
         self.clear_edits();
+        self.alarm_press = None;
         self.page = p;
         self.offset = if restoring_home {
             self.camera_offset
@@ -683,6 +700,32 @@ impl App {
             }
         }
         self.refresh()
+    }
+    fn current_alarm(&self, index: usize) -> Option<AlarmRef> {
+        let slot = self.slots.get(index)?;
+        let m = &slot.monitor;
+        let alarm = m.current()?;
+        (!alarm.handled && (m.online() || alarm.connection())).then_some(AlarmRef {
+            index,
+            slot: slot.id,
+            occurrence: alarm.id,
+        })
+    }
+    fn shown_alarm(&self, index: usize) -> Option<AlarmRef> {
+        match self.page {
+            Detail(i) if i == index => self.current_alarm(i),
+            Health(i) if i == index => {
+                let pages = self.health_pages(i);
+                pages.get(self.offset.min(pages.len().saturating_sub(1)))?.2
+            }
+            _ => None,
+        }
+    }
+    fn read_shown(&mut self, r: AlarmRef) {
+        if self.shown_alarm(r.index) == Some(r) {
+            self.slots[r.index].monitor.read(r.occurrence);
+            self.refresh()
+        }
     }
     fn act(&mut self, a: Action) {
         #[cfg(any(feature = "simulation", feature = "lab", feature = "scan"))]
@@ -830,31 +873,69 @@ impl App {
                 };
                 self.offset = (self.offset as i32 + n * step as i32).max(0) as usize;
                 self.offset = self.offset.min(len.saturating_sub(1) / step * step);
+                // Scrolling can skip unpainted rows. Only an explicit button
+                // on this page may acknowledge an occurrence.
                 self.refresh()
             }
             Mute => {
                 self.muted = if self.muted > now() { 0 } else { now() + 1800 };
                 self.refresh()
             }
-            Ack(i) => {
-                self.slots[i].monitor.ack();
-                self.go(Home)
-            }
-            HandleAms(i, id) => {
-                if self.page == Detail(i)
-                    && let Some(slot) = self.slots.get_mut(i)
-                    && slot.id == id
-                    && slot.monitor.mark_ams_handled()
+            OpenAlarm(r) => {
+                // A notification can outlive its slot, or a clear and recurrence.
+                if !matches!(self.page, Home | Mini)
+                    || self.current_alarm(r.index) != Some(r)
+                    || (self.page == Mini
+                        && (self.card.open_action() != a
+                            || self.slots.iter().filter(|s| s.monitor.severity > 0).count() != 1))
                 {
-                    self.tray(false);
-                    self.refresh()
+                    self.go(Home);
+                    return;
+                }
+                self.go(Detail(r.index));
+                self.read_shown(r);
+            }
+            Inspect(r) => {
+                if self.page == Detail(r.index)
+                    && self.current_alarm(r.index) == Some(r)
+                    && let Some(page) = self
+                        .health_pages(r.index)
+                        .iter()
+                        .position(|row| row.2 == Some(r))
+                {
+                    self.go(Health(r.index));
+                    self.offset = page;
                 }
             }
-            Snooze(i) => {
-                let m = &mut self.slots[i].monitor;
-                m.next = Some(now() + 300);
-                m.acknowledged = false;
-                self.go(Home)
+            ReadAlarm(r) => self.read_shown(r),
+            Handle(r) => {
+                if self.shown_alarm(r.index) != Some(r) {
+                    return;
+                }
+                let m = &mut self.slots[r.index].monitor;
+                if m.handle(r.occurrence) {
+                    #[cfg(not(test))]
+                    if let Some(alarm) = m.alarms.iter().find(|v| v.id == r.occurrence) {
+                        let _ = store::log(&format!(
+                            "{} · 本机已处理，待设备确认  {}",
+                            self.cfg.devices[r.index].name,
+                            status::explain(&alarm.code)
+                        ));
+                    }
+                    self.hits.clear();
+                    if !self.hwnd.is_null() {
+                        self.tray(false);
+                    }
+                    self.refresh();
+                }
+            }
+            Snooze(r) => {
+                if self.cfg.repeat
+                    && self.shown_alarm(r.index) == Some(r)
+                    && self.slots[r.index].monitor.snooze(r.occurrence, now())
+                {
+                    self.go(Home);
+                }
             }
             Retry(i) => {
                 self.start(i);

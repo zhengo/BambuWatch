@@ -220,7 +220,7 @@ impl Row {
                 .map(|c| if c.is_control() { ' ' } else { c })
                 .collect(),
             online,
-            label: if m.ams_handled {
+            label: if m.quiet() {
                 "待设备确认"
             } else {
                 m.label()

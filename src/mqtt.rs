@@ -294,7 +294,7 @@ mod tests {
                 assert!(!notices.contains(&Notice::Problem));
                 history.push((
                     m.rank(),
-                    m.acknowledged,
+                    m.acknowledged(),
                     notices.contains(&Notice::Recovered),
                 ));
             },

@@ -270,3 +270,19 @@ fn native_timer_and_offscreen_layered_popup() {
         leave.elapsed()
     );
 }
+
+#[test]
+fn f001_tray_retains_pending_status_after_local_handling() {
+    let mut m = Monitor::default();
+    m.ingest(
+        status::Reading {
+            state: "RUNNING".into(),
+            error: 17,
+            ..Default::default()
+        },
+        1,
+    );
+    m.ack();
+    assert!(m.handle_current());
+    assert_eq!(Row::new("样机", &m).label, "待设备确认");
+}

@@ -370,7 +370,13 @@ impl App {
             if n > 0 {
                 c.line(y)
             }
-            let a = Go(if home && i < NEAR { Detail(i) } else { Edit(i) });
+            let a = if home && i < NEAR {
+                self.current_alarm(i)
+                    .map(OpenAlarm)
+                    .unwrap_or(Go(Detail(i)))
+            } else {
+                Go(Edit(i))
+            };
             if c.hover == Some(a) {
                 c.fill(18, y + 4, 324, height - 8, 11, t.dim)
             }
@@ -511,7 +517,11 @@ impl App {
             y,
             152,
             32,
-            &format!("{}  /  {}", self.offset / step + 1, len.div_ceil(step)),
+            &format!(
+                "{}  /  {}",
+                self.offset.min(len.saturating_sub(1)) / step + 1,
+                len.div_ceil(step)
+            ),
             12,
             false,
             c.theme.sub,
@@ -608,13 +618,13 @@ impl App {
             )
         } else if alert {
             ('\u{e7ba}', drill::compact(m))
-        } else if m.ams_handled {
-            ('\u{e823}', "AMS 已处理，待设备确认".into())
+        } else if m.quiet() {
+            ('\u{e823}', "已处理，待设备确认".into())
         } else if active {
             let end = eta(m);
             ('\u{e823}', if end.is_empty() { r.phase() } else { end })
-        } else if !r.file.is_empty() && r.state != "IDLE" {
-            ('\u{e8a5}', r.file.clone())
+        } else if !r.file().is_empty() && r.state != "IDLE" {
+            ('\u{e8a5}', r.file().to_owned())
         } else {
             ('\u{e749}', self.cfg.devices[i].model.clone())
         };
@@ -677,10 +687,10 @@ impl App {
             23,
             if m.severity > 0 {
                 &m.detail
-            } else if r.file.is_empty() || !m.online() {
+            } else if r.file().is_empty() || !m.online() {
                 &d.model
             } else {
-                &r.file
+                r.file()
             },
             12,
             false,
@@ -761,10 +771,10 @@ impl App {
         let mut vals = vec![
             (
                 "任务",
-                if r.file.is_empty() || r.state == "IDLE" {
+                if r.file().is_empty() || r.state == "IDLE" {
                     "—".into()
                 } else {
-                    r.file.clone()
+                    r.file().to_owned()
                 },
             ),
             ("阶段", phase),
@@ -797,8 +807,19 @@ impl App {
                 m.reason.clone()
             }
         } else if m.severity > 0 {
-            m.detail.clone()
-        } else if m.ams_handled {
+            let status = if m.current().is_some_and(status::Alarm::read) {
+                "已读"
+            } else {
+                "未读"
+            };
+            let count = m.alarms.iter().filter(|a| !a.handled).count();
+            let hint = if count > 1 {
+                format!("{status} · 还有 {} 条，请逐条查看", count - 1)
+            } else {
+                format!("{status} · 确认排除故障后再点「已处理」")
+            };
+            format!("{hint}\n{}", m.detail)
+        } else if m.quiet() {
             format!("已处理，待设备确认\n{}", drill::compact(m))
         } else if !r.maintenance().is_empty() {
             format!("待保养 · {}\n保养提醒不影响当前任务状态", r.service_brief())
@@ -818,47 +839,62 @@ impl App {
             if m.severity > 0 { tone } else { t.sub },
         );
         c.glyph(311, 270, 20, 34, '\u{e76c}', 12, t.sub);
-        c.hit(14, 261, 332, 52, Go(Health(i)));
+        let inspect = self.current_alarm(i).map(Inspect).unwrap_or(Go(Health(i)));
+        c.hit(14, 261, 332, 52, inspect);
         c.button(14, 321, 161, 29, "实时参数", false, Go(Metrics(i)));
         c.button(
             185,
             321,
             161,
             29,
-            &format!("告警与保养  {}", r.messages().len()),
+            &format!(
+                "告警与保养  {}",
+                r.messages().len() + usize::from(!m.online())
+            ),
             m.severity > 0,
-            Go(Health(i)),
+            inspect,
         );
-        if m.severity > 0 && !m.acknowledged {
+        if let Some(a) = self.current_alarm(i) {
+            let (title, action) = if !m.current().is_some_and(status::Alarm::read) {
+                ("确认已读", ReadAlarm(a))
+            } else if !m.online() {
+                ("查看断连", Inspect(a))
+            } else if m.alarms.len() > 1 {
+                ("逐条处理", Inspect(a))
+            } else {
+                ("已处理", Handle(a))
+            };
             c.button(
                 14,
                 357,
-                if self.cfg.repeat { 161 } else { 332 },
+                if self.cfg.repeat { 100 } else { 161 },
                 29,
-                "知道了",
+                title,
                 true,
-                Ack(i),
+                action,
             );
             if self.cfg.repeat {
-                c.button(185, 357, 161, 29, "5 分钟后提醒", false, Snooze(i))
+                c.button(120, 357, 108, 29, "5 分钟后提醒", false, Snooze(a));
             }
+            let x = if self.cfg.repeat { 234 } else { 185 };
+            c.button(
+                x,
+                357,
+                346 - x,
+                29,
+                if m.online() {
+                    "重连核对告警"
+                } else {
+                    "重新连接"
+                },
+                false,
+                Retry(i),
+            );
         } else if !m.online() {
             c.button(14, 357, 332, 29, "重新连接", true, Retry(i))
-        } else if m.severity > 0 || m.ams_handled {
+        } else if m.quiet() {
             c.button(14, 357, 161, 29, "重连核对告警", true, Retry(i));
-            if m.can_handle_ams() {
-                c.button(
-                    185,
-                    357,
-                    161,
-                    29,
-                    "本机标记已处理",
-                    false,
-                    HandleAms(i, self.slots[i].id),
-                )
-            } else {
-                c.button(185, 357, 161, 29, "查看设备上报数值", false, Go(Fields(i)))
-            }
+            c.button(185, 357, 161, 29, "查看设备上报数值", false, Go(Fields(i)))
         } else {
             c.button(14, 357, 332, 29, "查看设备上报数值", false, Go(Fields(i)))
         }
@@ -963,40 +999,56 @@ impl App {
             Go(if raw { Metrics(i) } else { Fields(i) }),
         )
     }
-    pub fn health_pages(&self, i: usize) -> Vec<(String, String)> {
-        let m = &self.slots[i].monitor;
-        let mut items = m.value.messages();
-        if m.ams_handled
-            && let Some((_, text)) = items.first_mut()
-        {
-            text.insert_str(0, "本机已处理，待设备确认。再次上报将重新提醒。\n");
-        }
+    pub fn health_pages(&self, i: usize) -> Vec<(String, String, Option<AlarmRef>)> {
+        let slot = &self.slots[i];
+        let m = &slot.monitor;
+        let mut items = vec![];
         if !m.online() {
-            items.insert(
-                0,
-                (
-                    "通信状态".into(),
-                    if m.reason.is_empty() {
-                        "等待设备首次上报".into()
+            let note = if m.reason.is_empty() {
+                "等待设备首次上报".into()
+            } else {
+                m.reason.clone()
+            };
+            items.push(("通信状态".into(), note, self.current_alarm(i)));
+        }
+        for (head, mut text, code) in m.value.messages() {
+            // Never bind a button to a translated title or a changing row index.
+            let fault = code.and_then(|code| m.alarms.iter().find(|a| a.code == code));
+            let mut target = None;
+            if let Some(a) = fault {
+                let prefix = if !m.online() {
+                    "离线 · 上次上报。"
+                } else if a.handled {
+                    "本机已处理，待设备确认。"
+                } else {
+                    target = Some(AlarmRef {
+                        index: i,
+                        slot: slot.id,
+                        occurrence: a.id,
+                    });
+                    if a.read() {
+                        "已读 · 确认排除故障后再点「已处理」。"
                     } else {
-                        m.reason.clone()
-                    },
-                ),
-            )
+                        "未读 · 翻页不会确认，查看后点「确认已读」。"
+                    }
+                };
+                text.insert_str(0, prefix);
+            }
+            items.push((head, text, target));
         }
         if items.is_empty() {
-            items.push(("设备消息".into(), "当前没有告警或保养提醒。".into()))
+            items.push(("设备消息".into(), "当前没有告警或保养提醒。".into(), None));
         }
         pages(items)
     }
-    pub fn record_pages(&self, i: usize) -> Vec<(String, String)> {
+    pub fn record_pages(&self, i: usize) -> Vec<(String, String, Option<AlarmRef>)> {
         let s = self
             .history
             .get(i)
             .map(String::as_str)
             .unwrap_or("记录已更新");
         let (time, msg) = s.split_once("  ").unwrap_or(("", s));
-        pages(vec![(time.into(), msg.into())])
+        pages(vec![(time.into(), msg.into(), None)])
     }
     fn message_page(&self, c: &mut Canvas, i: usize) {
         let t = c.theme;
@@ -1007,7 +1059,7 @@ impl App {
             self.health_pages(i)
         };
         let n = self.offset.min(rows.len().saturating_sub(1));
-        let (head, txt) = &rows[n];
+        let (head, txt, alarm) = &rows[n];
         let title = if log {
             "本机事件记录".to_owned()
         } else {
@@ -1038,19 +1090,45 @@ impl App {
         if rows.len() > 1 {
             self.pager(c, rows.len(), 1)
         }
-        c.button(
-            14,
-            385,
-            332,
-            33,
-            if log {
-                "返回事件记录"
+        if let Some(r) = *alarm {
+            let m = &self.slots[i].monitor;
+            let read = m.alarms.iter().any(|a| a.id == r.occurrence && a.read());
+            let (title, action) = if !read {
+                ("确认已读", ReadAlarm(r))
+            } else if m.online() {
+                ("已处理", Handle(r))
             } else {
-                "返回设备详情"
-            },
-            false,
-            Back,
-        )
+                ("重新连接", Retry(i))
+            };
+            c.button(
+                14,
+                385,
+                if self.cfg.repeat { 100 } else { 161 },
+                33,
+                title,
+                true,
+                action,
+            );
+            if self.cfg.repeat {
+                c.button(120, 385, 108, 33, "5 分钟后提醒", false, Snooze(r));
+            }
+            let x = if self.cfg.repeat { 234 } else { 185 };
+            c.button(x, 385, 346 - x, 33, "返回设备详情", false, Back);
+        } else {
+            c.button(
+                14,
+                385,
+                332,
+                33,
+                if log {
+                    "返回事件记录"
+                } else {
+                    "返回设备详情"
+                },
+                false,
+                Back,
+            )
+        }
     }
     fn edit_form(&self, c: &mut Canvas, i: usize) {
         let t = c.theme;
@@ -1124,7 +1202,7 @@ impl App {
             ("开机自动启动", "登录 Windows 后静默驻留托盘"),
             ("通知提示音", "使用 Windows 系统通知声音"),
             ("打印完成提醒", "仅在监控到任务正常结束时通知"),
-            ("重复提醒", "问题持续 5 分钟后再次提示，直到确认"),
+            ("重复提醒", "每 5 分钟轮流提醒未读告警"),
             ("轻量提醒", "显示 8 秒小窗，关闭此项后改用系统通知"),
         ]
         .into_iter()
@@ -1312,20 +1390,22 @@ impl App {
         c.button(14, 385, 332, 33, "返回概览", false, Go(Home))
     }
 }
-fn pages(items: Vec<(String, String)>) -> Vec<(String, String)> {
+fn pages(
+    items: Vec<(String, String, Option<AlarmRef>)>,
+) -> Vec<(String, String, Option<AlarmRef>)> {
     let mut out = Vec::new();
-    for (head, desc) in items {
+    for (head, desc, alarm) in items {
         let mut buf = String::new();
         let mut n = 0;
         for ch in desc.chars() {
             if n >= 140 {
-                out.push((head.clone(), std::mem::take(&mut buf)));
+                out.push((head.clone(), std::mem::take(&mut buf), alarm));
                 n = 0
             }
             buf.push(if ch.is_control() { ' ' } else { ch });
             n += 1;
         }
-        out.push((head, buf));
+        out.push((head, buf, alarm));
     }
     out
 }

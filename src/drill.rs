@@ -5,6 +5,7 @@ pub const SMALL_H: i32 = 94;
 #[derive(Default)]
 pub struct Card {
     pub target: Option<usize>,
+    pub alarm: Option<AlarmRef>,
     pub title: String,
     pub message: String,
     pub line: String,
@@ -21,12 +22,6 @@ unsafe extern "system" {
 pub fn compact(m: &Monitor) -> String {
     if !m.online() {
         return "打印状态已中断，请检查网络连接".into();
-    }
-    let r = &m.value;
-    if matches!(r.state.as_str(), "PAUSE" | "PAUSED")
-        && r.live.stage.is_some_and(telemetry::pause_stage)
-    {
-        return r.phase();
     }
     m.detail
         .split(" / ")
@@ -57,17 +52,57 @@ fn progress(m: &Monitor) -> String {
     line.join("  ·  ")
 }
 impl Card {
-    pub fn from_monitor(m: &Monitor, target: Option<usize>, title: String, warning: bool) -> Self {
+    pub fn open_action(&self) -> Action {
+        if self.test {
+            return Go(History);
+        }
+        match (self.target, self.alarm) {
+            (Some(i), Some(r)) if i == r.index && self.tone >= 3 => OpenAlarm(r),
+            (Some(i), None) if self.tone < 3 => Go(Detail(i)),
+            _ => Go(Home),
+        }
+    }
+    pub fn aggregate(&mut self, count: usize) {
+        if !self.test && self.tone >= 3 && count > 1 {
+            self.line = format!("共 {count} 台异常  ·  点击查看全部");
+            self.target = None;
+            self.alarm = None;
+        }
+    }
+    pub fn from_monitor(
+        m: &Monitor,
+        target: Option<(usize, u64)>,
+        title: String,
+        warning: bool,
+    ) -> Self {
         let message = if warning {
             compact(m)
         } else {
             m.value.label().into()
         };
         Self {
-            target,
+            target: target.map(|v| v.0),
+            alarm: target.and_then(|(index, slot)| {
+                m.current()
+                    .filter(|a| warning && !a.handled)
+                    .map(|a| AlarmRef {
+                        index,
+                        slot,
+                        occurrence: a.id,
+                    })
+            }),
             title,
             message,
-            line: progress(m),
+            line: if warning
+                && m.online()
+                && target.is_some()
+                && let count = m.alarms.iter().filter(|a| !a.handled).count()
+                && count > 1
+            {
+                format!("该设备还有 {} 条异常  ·  点击查看详情", count - 1)
+            } else {
+                progress(m)
+            },
             tone: if warning { m.severity } else { 2 },
             test: target.is_none(),
             ..Self::default()
@@ -91,17 +126,12 @@ impl App {
         {
             return false;
         }
-        if !card.test && card.tone >= 3 {
-            let count = self
-                .slots
+        card.aggregate(
+            self.slots
                 .iter()
                 .filter(|s| s.monitor.severity >= 3)
-                .count();
-            if count > 1 {
-                card.line = format!("共 {count} 台异常  ·  点击查看全部");
-                card.target = None;
-            }
-        }
+                .count(),
+        );
         card.started = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
         card.before = unsafe { GetForegroundWindow() } as usize;
         self.card = card;
@@ -129,15 +159,7 @@ impl App {
         c.text(32, 6, 238, 27, &b.title, 13, true, color);
         c.text(17, 33, 280, 28, &b.message, 16, true, t.fg);
         c.text(17, 62, 280, 23, &b.line, 12, false, t.sub);
-        c.hit(
-            0,
-            0,
-            SMALL_W,
-            SMALL_H,
-            Go(b.target
-                .map(Detail)
-                .unwrap_or(if b.test { History } else { Home })),
-        );
+        c.hit(0, 0, SMALL_W, SMALL_H, b.open_action());
         c.icon(SMALL_W - 37, 4, '\u{e8bb}', Hide);
     }
     pub fn test_alert(&mut self) {
