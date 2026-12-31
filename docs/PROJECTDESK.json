@@ -5,6 +5,20 @@
       "path": "docs/FEATURES.md",
       "rows": [
         {
+          "id": "F-001",
+          "title": "查看异常自动已读，按条处理本机提醒",
+          "status": "已验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "已验"
+          },
+          "actual": "1.6.8",
+          "updated": "2026-12-31",
+          "proof": "CHANGELOG.md#168"
+        },
+        {
           "id": "BW-WIN-002",
           "title": "托盘悬停 150 毫秒显示打印状态",
           "status": "已验收",
@@ -40,6 +54,48 @@
       "path": "docs/BUGS.md",
       "rows": [
         {
+          "id": "B-001",
+          "title": "同一任务切换名称字段可能重复提醒",
+          "status": "已验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "已验"
+          },
+          "actual": "1.6.8",
+          "updated": "2026-12-31",
+          "proof": "CHANGELOG.md#168"
+        },
+        {
+          "id": "B-002",
+          "title": "同时到期的多条提醒只提示第一条",
+          "status": "已验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "已验"
+          },
+          "actual": "1.6.8",
+          "updated": "2026-12-31",
+          "proof": "CHANGELOG.md#168"
+        },
+        {
+          "id": "B-003",
+          "title": "快速翻页可能误读未展示的异常",
+          "status": "已验收",
+          "platforms": [
+            "Windows"
+          ],
+          "checks": {
+            "Windows": "已验"
+          },
+          "actual": "1.6.8",
+          "updated": "2026-12-31",
+          "proof": "CHANGELOG.md#168"
+        },
+        {
           "id": "BW-WIN-001",
           "title": "告警解除后托盘可能仍显示红色",
           "status": "待验收",
@@ -57,6 +113,14 @@
     "decisions": {
       "path": "docs/DECISIONS.md",
       "rows": [
+        {
+          "id": "F-001",
+          "title": "分开记录已读、本机处理和设备恢复",
+          "status": "已决定",
+          "platforms": [
+            "Windows"
+          ]
+        },
         {
           "id": "BW-WIN-001",
           "title": "按设备明确的解除信号更新对应告警",
@@ -79,6 +143,17 @@
     "releases": {
       "path": "CHANGELOG.md",
       "rows": [
+        {
+          "id": "windows/v1.6.8",
+          "title": "查看异常自动已读，按条处理本机提醒",
+          "status": "已发布",
+          "platforms": [
+            "Windows"
+          ],
+          "actual": "1.6.8",
+          "updated": "2026-12-31",
+          "proof": "Release-505222689"
+        },
         {
           "id": "windows/v1.6.7",
           "title": "托盘悬浮面板与告警修复",
