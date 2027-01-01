@@ -54,9 +54,14 @@ struct Problem: LocalizedError {
 }
 
 enum Vault {
+#if BAMBUWATCH_MAC
+    private static let service = "BambuWatch.macOS.local.v1"
+#else
+    private static let service = "PrintDeck.local.v3"
+#endif
     static var key: [String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"PrintDeck.local.v3",
+         kSecAttrService as String:service,
          kSecAttrAccount as String:"printers",
          kSecAttrSynchronizable as String:false]
     }

@@ -92,7 +92,12 @@ class Channel {
                                                      serial:serial,roots:roots,printerProfile:printerProfile))
         },DispatchQueue.global(qos:.userInitiated))
         let params = NWParameters(tls:tls)
+#if BAMBUWATCH_MAC
+        guard port == 8883, let nic = LocalPath.interface(for: device.address) else { return end(.wifi) }
+        params.requiredInterface = nic
+#else
         params.requiredInterfaceType = .wifi
+#endif
         params.preferNoProxies = true
         let stream = NWConnection(host:.ipv4(ip),port:NWEndpoint.Port(rawValue:port)!,using:params)
         socket = stream

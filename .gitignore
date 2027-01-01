@@ -19,3 +19,11 @@ settings.json
 *.mp4
 *.h264
 *.rtsp
+/macOS/.build/
+/macOS/output/
+*.p12
+*.provisionprofile
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
+.DS_Store
